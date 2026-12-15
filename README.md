@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # J.A.R.V.I.S
 
 A personal AI assistant with a holographic web interface, running on your own PC.
@@ -69,3 +70,7 @@ Then say "close YouTube" and approve. The extension can see your tab titles and 
 
     .\.venv\Scripts\python -m pip install -r requirements-dev.txt
     .\.venv\Scripts\python -m pytest
+=======
+# jarvis
+Local jarvis agent
+>>>>>>> FETCH_HEAD
