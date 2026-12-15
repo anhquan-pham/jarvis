@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>J.A.R.V.I.S — Interface</title>
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="ambient-grid"></div>
+  <div class="vignette"></div>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">◈</span><span>J.A.R.V.I.S</span><small>PERSONAL INTELLIGENCE SYSTEM</small></div>
+    <div class="top-status"><span class="status-dot"></span><span id="system-status">SYSTEM ONLINE</span><i></i><span id="clock">--:--:--</span><i></i><span class="connection"><b></b> LOCAL LINK</span></div>
+  </header>
+
+  <main class="stage">
+    <section class="telemetry left-rail">
+      <div class="eyebrow">SYSTEM TELEMETRY <span>LIVE</span></div>
+      <div class="metric"><div><span>CPU LOAD</span><strong id="cpu">--<small>%</small></strong></div><div class="meter"><i style="width:34%"></i></div></div>
+      <div class="metric"><div><span>GPU LOAD</span><strong id="gpu">--<small>%</small></strong></div><div class="meter"><i style="width:42%"></i></div></div>
+      <div class="metric"><div><span>MEMORY</span><strong id="ram">--<small>%</small></strong></div><div class="meter"><i style="width:68%"></i></div></div>
+      <div class="hairline"></div>
+      <div class="eyebrow">NEURAL ENGINE</div>
+      <div class="data-row"><span>MODEL</span><b id="model">LM STUDIO</b></div>
+      <div class="data-row"><span>INFERENCE</span><b id="speed">STANDBY</b></div>
+      <div class="data-row"><span>LOCAL API</span><b id="api-status">CHECKING</b></div>
+      <div class="hairline"></div>
+      <div class="eyebrow">ACTIVE PROCESSES</div>
+      <div class="process"><span class="process-light"></span><span>CORE INTERFACE</span><b>ACTIVE</b></div>
+      <div class="process muted"><span class="process-light"></span><span>VOICE ENGINE</span><b>STANDBY</b></div>
+      <div class="process muted"><span class="process-light"></span><span>AGENT LINK</span><b>STANDBY</b></div>
+    </section>
+
+    <section class="core-zone" aria-label="JARVIS central visualization">
+      <div class="core-caption"><span>NEURAL INTERFACE</span><span class="caption-line"></span><span>MARK VII</span></div>
+      <div class="hud" id="hud">
+        <div class="orbit orbit-outer"><div class="orbit-dash"></div><i class="orb-marker m1"></i><i class="orb-marker m2"></i><i class="orb-marker m3"></i></div>
+        <div class="orbit orbit-mid"><div class="tick-ring"></div><div class="blocks"></div></div>
+        <div class="orbit orbit-inner"><div class="inner-arcs"></div><div class="inner-dots"></div></div>
+        <div class="energy-ring"><div class="energy-gap"></div></div>
+        <div class="core-center">
+          <div class="core-cross"></div>
+          <div class="core-name">J.A.R.V.I.S</div>
+          <div class="core-sub" id="core-state">AWAITING COMMAND</div>
+          <div class="core-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        </div>
+        <div class="scan-sweep"></div>
+      </div>
+      <div class="core-foot"><span>COGNITIVE SYSTEM</span><b>●</b><span>OPERATIONAL</span></div>
+    </section>
+
+    <section class="right-rail">
+      <div class="eyebrow">ENVIRONMENT <span>LOCAL</span></div>
+      <div class="data-row"><span>INTERFACE</span><b>CONNECTED</b></div>
+      <div class="data-row"><span>LLM ENDPOINT</span><b id="endpoint">127.0.0.1:1234</b></div>
+      <div class="data-row"><span>SECURITY</span><b class="good" id="security">LOCAL</b></div>
+      <div class="hairline"></div>
+      <div class="eyebrow">ACTIVITY STREAM</div>
+      <div class="activity-list" id="activity">
+        <div class="activity-item"><time>00:00:01</time><span>Interface initialized</span></div>
+        <div class="activity-item"><time>00:00:02</time><span>HUD systems online</span></div>
+        <div class="activity-item"><time>00:00:03</time><span>Awaiting operator input</span></div>
+      </div>
+      <div class="hairline"></div>
+      <div class="eyebrow">VOICE INTERFACE</div>
+      <div class="voice-state"><span class="voice-orb"><i></i></span><div><b id="voice-label">VOICE STANDBY</b><small>MICROPHONE OFF</small></div></div>
+      <button class="voice-button" id="voice-btn"><span>◉</span> ACTIVATE VOICE</button>
+    </section>
+  </main>
+
+  <footer class="command-dock">
+    <div class="dock-label"><span class="dock-line"></span><span>COMMAND INPUT</span><span class="dock-line"></span></div>
+    <form id="command-form" class="command-form">
+      <span class="prompt-mark">›</span>
+      <input id="command" autocomplete="off" placeholder="Awaiting your instructions, sir..." aria-label="Command">
+      <button type="button" class="stop-btn" hidden>STOP ■</button><button type="submit" aria-label="Send command">TRANSMIT <span>↗</span></button>
+    </form>
+    <div class="dock-hint"><span>ENTER TO TRANSMIT</span><span>LOCAL SESSION // THIS PC ONLY</span><span>J.A.R.V.I.S // LOCAL</span></div>
+  </footer>
+
+  <aside class="chat-panel" id="chat-panel" aria-hidden="true">
+    <div class="chat-head"><div><span class="eyebrow">J.A.R.V.I.S / COMMUNICATION</span><h2>Conversation</h2></div><button id="close-chat" class="close-btn" aria-label="Close conversation">×</button></div>
+    <div class="chat-status"><span class="status-dot"></span> <span id="channel">SECURE LOCAL CHANNEL</span> <span class="chat-model" id="chat-model">CHECKING LM STUDIO</span></div>
+    <div class="messages" id="messages">
+      <div class="message assistant"><small>J.A.R.V.I.S</small><p>Good evening. All interface systems are operational. I am awaiting your instructions.</p></div>
+    </div>
+    <form id="chat-form" class="chat-input"><input id="chat-message" placeholder="Transmit a message..." autocomplete="off"><button type="button" id="chat-voice-btn" aria-label="Turn voice mode on or off" aria-pressed="false" title="Voice mode">◉</button><button type="button" class="stop-btn" aria-label="Stop the reply" title="Stop" hidden>■</button><button>↗</button></form>
+    <div class="chat-foot">CONVERSATION PANEL // LOCAL BACKEND</div>
+  </aside>
+  <div class="chat-backdrop" id="chat-backdrop"></div>
+  <div class="cam-dock" id="cam-dock">
+    <button type="button" class="cam-tab" id="cam-toggle" aria-pressed="false">CAMERA OFF</button>
+    <button type="button" class="cam-tab" id="cam-view" aria-pressed="false" hidden>HIDE VIEW</button>
+  </div>
+  <figure class="cam-card" id="cam-card" hidden>
+    <span class="cam-grip" id="cam-grip" title="Drag to resize"></span>
+    <img id="cam-img" alt="Camera view with hand tracking">
+    <figcaption id="cam-caption">GESTURE CONTROL ACTIVE</figcaption>
+  </figure>
+  <button type="button" class="chat-toggle" id="chat-toggle" aria-expanded="false" aria-controls="chat-panel">‹ SHOW CHAT</button>
+  <script src="app.js"></script>
+</body>
+</html>

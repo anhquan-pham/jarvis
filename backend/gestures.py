@@ -1,0 +1,284 @@
+"""Hand gestures from the camera. Runs only while the camera is on, and never sends video anywhere."""
+import math
+import os
+import sys
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+from .config import ROOT
+from .errors import ToolError
+
+MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
+             "hand_landmarker/float16/1/hand_landmarker.task")
+MODEL_PATH = ROOT / "data" / "hand_landmarker.task"
+# The 21 hand points are joined in this order when drawing.
+CONNECTIONS = [(0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (5, 9), (9, 10), (10, 11),
+               (11, 12), (9, 13), (13, 14), (14, 15), (15, 16), (13, 17), (17, 18), (18, 19), (19, 20), (0, 17)]
+
+
+def ensure_model(path: Path = MODEL_PATH) -> Path:
+    """The hand model (about 8 MB) is downloaded once, the first time the camera starts."""
+    if path.is_file() and path.stat().st_size > 1_000_000:
+        return path
+    try:
+        path.parent.mkdir(exist_ok=True)
+        temp = path.with_suffix(".part")
+        with urllib.request.urlopen(MODEL_URL, timeout=30) as response, open(temp, "wb") as out:
+            out.write(response.read())
+        temp.replace(path)
+    except OSError:
+        raise ToolError(f"The hand model could not be downloaded. Save {MODEL_URL} as {path} and try again.") from None
+    return path
+
+ALT_F4_HOLD = 2.0  # seconds; longer than the other gestures so it is never an accident
+TIPS = {4: "Thumb", 8: "Index", 12: "Middle", 16: "Ring", 20: "Pinky"}
+
+
+def _up(lms, tip, pip):
+    return lms[tip].y < lms[pip].y
+
+
+def _thumb_out(lms):
+    return abs(lms[4].x - lms[17].x) > abs(lms[2].x - lms[17].x) + 0.04
+
+
+def all_five_up(lms) -> bool:
+    return _thumb_out(lms) and all(_up(lms, t, p) for t, p in ((8, 6), (12, 10), (16, 14), (20, 18)))
+
+
+class GestureEngine:
+    """Turns hand landmarks into mouse and keyboard actions. No camera code in here."""
+
+    def __init__(self, actions, screen: tuple[int, int], smoothening: int = 3):
+        self.actions, self.screen, self.smoothening = actions, screen, smoothening
+        self.prev_y = None
+        self.cursor = (0.0, 0.0)
+        self.active = None
+        self.started = 0.0
+        self.last_action = float("-inf")
+
+    def _hold(self, name, now, hold=0.7, cooldown=1.5) -> bool:
+        if self.active != name:
+            self.active, self.started = name, now
+            return False
+        if now - self.started >= hold and now - self.last_action >= cooldown:
+            self.last_action = self.started = now
+            return True
+        return False
+
+    def update(self, hands: list, now: float | None = None) -> str | None:
+        """hands: a list of landmark lists (one per hand). Returns text to show, if an action ran."""
+        now = time.time() if now is None else now
+        if not hands:
+            self.prev_y = None
+            return None
+        if len(hands) == 2 and all(all_five_up(h) for h in hands):
+            self.prev_y = None
+            if self._hold("alt_f4", now, hold=ALT_F4_HOLD):
+                self.actions.hotkey("alt", "f4")
+                return "10 Fingers: Alt + F4"
+            return None
+        lms = hands[0]
+        index, middle, ring, pinky = (_up(lms, t, p) for t, p in ((8, 6), (12, 10), (16, 14), (20, 18)))
+        thumb = _thumb_out(lms)
+        if index and not middle and not ring and not pinky:  # cursor
+            margin = 0.2
+            nx = min(max((lms[8].x - margin) / (1 - 2 * margin), 0.0), 1.0)
+            ny = min(max((lms[8].y - margin) / (1 - 2 * margin), 0.0), 1.0)
+            x = self.cursor[0] + (nx * self.screen[0] - self.cursor[0]) / self.smoothening
+            y = self.cursor[1] + (ny * self.screen[1] - self.cursor[1]) / self.smoothening
+            if math.hypot(x - self.cursor[0], y - self.cursor[1]) > 2:
+                self.actions.move(x, y)
+                self.cursor = (x, y)
+            self.active = None
+        elif index and middle and not ring and not pinky:  # scroll
+            text = None
+            if self.prev_y is not None:
+                dy = lms[8].y - self.prev_y
+                if abs(dy) > 0.005:
+                    amount = int(-dy * 3000)
+                    self.actions.scroll(amount)
+                    text = "Scroll Up" if amount > 0 else "Scroll Down"
+            self.prev_y = lms[8].y
+            self.active = None
+            return text
+        elif not thumb and not index and not middle and not ring and not pinky:
+            self.prev_y = None
+            if self._hold("left_click", now):
+                self.actions.click()
+                return "Fist: Left Click"
+        elif thumb and not (index or middle or ring or pinky):  # thumb left / right
+            self.prev_y = None
+            dx = lms[4].x - lms[2].x
+            if dx > 0.035 and self._hold("yt_forward", now):
+                self.actions.press("right")
+                return "Thumb Right: +5s"
+            if dx < -0.035 and self._hold("yt_backward", now):
+                self.actions.press("left")
+                return "Thumb Left: -5s"
+            if abs(dx) <= 0.035:
+                self.active = None
+        else:
+            self.prev_y = None
+            self.active = None
+        return None
+
+
+class Actions:
+    """The real mouse and keyboard (pyautogui). A moved cursor in a screen corner is ignored, not fatal."""
+
+    def __init__(self):
+        import pyautogui
+        pyautogui.PAUSE = 0
+        self.gui = pyautogui
+
+    def size(self):
+        return tuple(self.gui.size())
+
+    def _do(self, name, *args):
+        try:
+            getattr(self.gui, name)(*args)
+        except self.gui.FailSafeException:
+            pass
+
+    move = lambda self, x, y: self._do("moveTo", x, y)
+    scroll = lambda self, n: self._do("scroll", n)
+    click = lambda self: self._do("click")
+    press = lambda self, key: self._do("press", key)
+    hotkey = lambda self, *keys: self._do("hotkey", *keys)
+
+
+class Camera:
+    """Starts and stops the camera loop in a background thread and keeps the latest preview frame."""
+
+    def __init__(self, actions_factory=Actions, model_path: Path = MODEL_PATH):
+        self.actions_factory = actions_factory
+        self.model_path = model_path
+        self.thread = None
+        self.stop_event = threading.Event()
+        self.lock = threading.Condition()
+        self.jpeg: bytes | None = None
+        self.seq = 0
+        self.last_asked = 0.0  # the preview is only drawn and encoded while someone is watching
+        self.error: str | None = None
+
+    @property
+    def on(self) -> bool:
+        return self.thread is not None and self.thread.is_alive()
+
+    def status(self) -> dict:
+        return {"on": self.on, "error": self.error}
+
+    def frame(self, after: int = -1, wait: float = 0.0) -> tuple[int, bytes | None]:
+        """The newest preview frame. With wait, holds until a frame newer than `after` exists."""
+        with self.lock:
+            self.last_asked = time.time()
+            if wait and self.on and self.seq <= after:
+                self.lock.wait(wait)
+            return self.seq, (self.jpeg if self.on else None)
+
+    def start(self) -> None:
+        if self.on:
+            return
+        self.error, self.jpeg, self.seq = None, None, 0
+        self.stop_event.clear()
+        ready = threading.Event()
+        self.thread = threading.Thread(target=self._run, args=(ready,), daemon=True)
+        self.thread.start()
+        ready.wait(30)  # loading the hand model can take a while the first time
+        if self.error:
+            self.thread.join(2)
+            raise ToolError(self.error)
+
+    def stop(self) -> None:
+        self.stop_event.set()
+        if self.thread:
+            self.thread.join(5)
+        self.thread, self.jpeg = None, None
+
+    def _run(self, ready: threading.Event) -> None:
+        cap = landmarker = None
+        try:
+            try:
+                import cv2
+                import mediapipe as mp
+                actions = self.actions_factory()
+            except ImportError as problem:
+                # Shows the real cause, such as a different Python or a package that failed to load.
+                self.error = (f"Camera package problem: {problem}. Install with the same Python that runs "
+                              f"JARVIS: {sys.executable} -m pip install -r requirements-camera.txt")
+                return
+            try:
+                from mediapipe.tasks import python as tasks
+                from mediapipe.tasks.python import vision
+                model = ensure_model(self.model_path)
+                landmarker = vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
+                    base_options=tasks.BaseOptions(model_asset_path=str(model)),
+                    running_mode=vision.RunningMode.VIDEO, num_hands=2,
+                    min_hand_detection_confidence=0.7, min_tracking_confidence=0.5))
+            except ToolError as problem:
+                self.error = str(problem)
+                return
+            except Exception as problem:
+                self.error = f"The hand tracking model could not be loaded: {problem}"
+                return
+            # DirectShow starts faster and lags less than the default Windows backend.
+            cap = cv2.VideoCapture(0, cv2.CAP_DSHOW) if os.name == "nt" else cv2.VideoCapture(0)
+            if not cap.isOpened():
+                self.error = "Could not open the camera. Is another app using it?"
+                return
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+            cap.set(cv2.CAP_PROP_FPS, 30)
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)  # always the newest picture, never a queue of old ones
+            engine = GestureEngine(actions, actions.size())
+            ready.set()
+            shown, shown_at, last = "", 0.0, time.time()
+            began, stamp = last, 0
+            while not self.stop_event.is_set():
+                ok, img = cap.read()
+                if not ok:
+                    self.error = "The camera stopped sending pictures."
+                    return
+                img = cv2.flip(img, 1)
+                frame = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+                stamp = max(int((time.time() - began) * 1000), stamp + 1)  # must always increase
+                found = landmarker.detect_for_video(frame, stamp).hand_landmarks or []
+                try:
+                    text = engine.update(found)
+                except Exception:  # one bad frame must not stop the camera
+                    text = None
+                if text:
+                    shown, shown_at = text, time.time()
+                if time.time() - self.last_asked > 2:  # preview hidden: skip drawing and encoding
+                    continue
+                h, w, _ = img.shape
+                for hand in found:
+                    points = [(int(p.x * w), int(p.y * h)) for p in hand]
+                    for a, b in CONNECTIONS:
+                        cv2.line(img, points[a], points[b], (255, 200, 0), 2)
+                    for point in points:
+                        cv2.circle(img, point, 4, (0, 0, 255), -1)
+                    for index, label in TIPS.items():
+                        cv2.putText(img, label, (points[index][0] - 20, points[index][1] - 10),
+                                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 0), 2)
+                now = time.time()
+                cv2.putText(img, f"FPS: {int(1 / max(now - last, 1e-3))}", (10, 30), cv2.FONT_HERSHEY_PLAIN, 2, (0, 255, 0), 2)
+                last = now
+                if shown and now - shown_at < 1.5:
+                    cv2.putText(img, shown, (10, 70), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2)
+                done, buffer = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 70])
+                if done:
+                    with self.lock:
+                        self.jpeg, self.seq = buffer.tobytes(), self.seq + 1
+                        self.lock.notify_all()
+        except Exception:
+            self.error = self.error or "The camera stopped unexpectedly."
+        finally:
+            if cap is not None:
+                cap.release()
+            if landmarker is not None:
+                landmarker.close()
+            ready.set()

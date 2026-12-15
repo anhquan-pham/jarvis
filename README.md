@@ -1,0 +1,71 @@
+# J.A.R.V.I.S
+
+A personal AI assistant with a holographic web interface, running on your own PC.
+
+## Features
+- Text and voice chat with a local model (LM Studio), with optional Groq or Gemini
+- Opens apps and websites, and searches the web
+- Reads and edits files, runs commands and controls a browser, with approval
+- Lists upcoming deadlines from a D2L calendar
+- Live CPU, GPU and memory readings
+
+Built with Python, FastAPI, SQLite and plain HTML, CSS and JavaScript.
+
+## Setup (Windows PowerShell, Python 3.11 or newer)
+
+    py -m venv .venv
+    .\.venv\Scripts\python -m pip install -r requirements.txt
+    copy .env.example .env
+    copy config\folders.example.json config\folders.json
+
+1. In LM Studio, load a chat model (context length 16000 or more) and start the local server.
+2. Edit `.env` (cloud keys and calendar link, all optional) and `config/folders.json` (folders JARVIS may use, outside this project, with doubled backslashes).
+3. Run `.\.venv\Scripts\python run.py` and open the private link it prints.
+
+## Using it
+| To | Do this |
+|---|---|
+| Switch model | Type `/local`, `/groq` or `/gemini` |
+| Talk | Click the voice button, pause to send, click again to stop |
+| Interrupt by voice | Talk over the reply, then give your command. Headphones work best. If JARVIS interrupts itself, raise `BARGE_LEVEL` in `frontend/app.js` |
+| Close an app | "close Discord", then approve |
+| Approve | Press Enter, click, or in voice mode say "approve" or "reject" |
+| Add an app | Edit `config/apps.json` |
+| Stop a reply | In voice mode, just talk. Or click ■, press Esc, or send a new message |
+| Show or hide chat | Tab on the right edge, or Ctrl+K |
+| Let JARVIS use a website | Say "use your browser". Otherwise sites open in your browser |
+| Sign in for browser control | Run `browser_login.py`, sign in, close that window |
+
+## Start with Windows (optional)
+
+    .\.venv\Scripts\python autostart.py on
+    .\.venv\Scripts\python open_jarvis.py
+
+`autostart.py off` turns it off. To stop a hidden JARVIS, end `pythonw.exe` in Task Manager. Messages go to `data/jarvis.log`. LM Studio must be running for local chat.
+
+## Closing Chrome tabs (optional)
+1. Run `.\.venv\Scripts\python setup_extension.py`.
+2. In Chrome, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension` folder.
+
+Then say "close YouTube" and approve. The extension can see your tab titles and addresses and talks only to JARVIS on this PC. Never share `extension/config.js`. Incognito tabs are not included.
+
+## Safety and privacy
+- Only this PC can reach the backend, and requests need a secret token.
+- File changes, commands and browser clicks need your approval. No answer within 2 minutes means no.
+- An approved command has your full Windows permissions. Read it first.
+- In cloud mode your messages go to that provider. Free Gemini data is used to improve Google products. File, command, calendar and page contents are sent only after approval.
+- Voice: speech becomes text on this PC, but reply text goes to Microsoft to create the sound.
+- Web searches go to outside search services.
+- Never share or commit `.env`, `data/` or `config/folders.json`.
+
+## Demo script
+1. "Open VS Code", then "open YouTube".
+2. "What's due this week?"
+3. "Create hello.py that prints hello", approve, then "run it".
+4. Turn on voice and ask a question.
+5. "Use your browser to search Wikipedia for Calgary."
+
+## Tests
+
+    .\.venv\Scripts\python -m pip install -r requirements-dev.txt
+    .\.venv\Scripts\python -m pytest

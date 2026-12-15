@@ -1,0 +1,18 @@
+{
+  "vs code": {
+    "paths": ["%LOCALAPPDATA%\\Programs\\Microsoft VS Code\\Code.exe", "%ProgramFiles%\\Microsoft VS Code\\Code.exe"]
+  },
+  "chrome": {
+    "paths": ["%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe", "%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe", "%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe"]
+  },
+  "discord": {
+    "paths": ["%LOCALAPPDATA%\\Discord\\Update.exe"],
+    "args": ["--processStart", "Discord.exe"]
+  },
+  "file explorer": {
+    "paths": ["%WINDIR%\\explorer.exe"]
+  },
+  "lm studio": {
+    "paths": ["%LOCALAPPDATA%\\Programs\\LM Studio\\LM Studio.exe", "%LOCALAPPDATA%\\LM-Studio\\LM Studio.exe", "%ProgramFiles%\\LM Studio\\LM Studio.exe"]
+  }
+}
