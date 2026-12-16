@@ -6,6 +6,8 @@ import threading
 
 _model = None
 _lock = threading.Lock()
+# Names the speech model would otherwise often mishear.
+HOTWORDS = "JARVIS, Groq, Gemini, YouTube, Chrome, Discord, VS Code, Spotify, D2L"
 
 
 class VoiceError(Exception):
@@ -25,13 +27,14 @@ def transcribe(audio: bytes) -> str:
         try:
             if _model is None:
                 # CPU keeps the graphics memory free for the chat model.
-                _model = WhisperModel(os.getenv("WHISPER_MODEL") or "base.en",
+                _model = WhisperModel(os.getenv("WHISPER_MODEL") or "small.en",
                                       device="cpu", compute_type="int8")
         except Exception:
             raise VoiceError("The speech model could not be loaded. "
                              "The first use needs internet to download it.") from None
         try:
-            segments, _ = _model.transcribe(io.BytesIO(audio), vad_filter=True, beam_size=1)
+            segments, _ = _model.transcribe(io.BytesIO(audio), vad_filter=True, beam_size=5,
+                                            hotwords=HOTWORDS)
             return " ".join(s.text.strip() for s in segments).strip()
         except Exception:
             raise VoiceError("That recording could not be understood.") from None

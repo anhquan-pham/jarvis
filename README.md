@@ -25,7 +25,7 @@ Built with Python, FastAPI, SQLite and plain HTML, CSS and JavaScript.
 ## Using it
 | To | Do this |
 |---|---|
-| Switch model | Type `/local`, `/groq` or `/gemini` |
+| Switch model | Type `/models` to pick one, or `/local`, `/groq`, `/gemini` |
 | Talk | Click the voice button, pause to send, click again to stop |
 | Interrupt by voice | Talk over the reply, then give your command. Headphones work best. If JARVIS interrupts itself, raise `BARGE_LEVEL` in `frontend/app.js` |
 | Close an app | "close Discord", then approve |

@@ -56,12 +56,12 @@ const fromLink=new URLSearchParams(location.hash.slice(1)).get('token');
 if(fromLink){try{localStorage.setItem('jarvis-token',fromLink)}catch{}history.replaceState(null,'',location.pathname)}
 function savedToken(){try{return localStorage.getItem('jarvis-token')||''}catch{return ''}}
 const token=fromLink||savedToken();
-let conversationId=null,busy=false,provider='local';
+let conversationId=null,busy=false,provider='local',chosenModel=null;
 const providerNames={local:'LM Studio',groq:'Groq',gemini:'Gemini'};
 function api(path,options={}){return fetch('/api/v1'+path,{...options,headers:{'Content-Type':'application/json','X-Jarvis-Token':token}})}
 function showStatus(ok,model){$('api-status').textContent=ok?'READY':'OFFLINE';$('api-status').classList.toggle('good',ok);$('model').textContent=ok?model:'UNAVAILABLE';$('chat-model').textContent=ok?model:providerNames[provider].toUpperCase()+' UNAVAILABLE';
   const local=provider==='local';$('endpoint').textContent=local?'127.0.0.1:1234':providerNames[provider].toUpperCase()+' CLOUD';$('security').textContent=local?'LOCAL':'CLOUD';$('channel').textContent=local?'SECURE LOCAL CHANNEL':'CLOUD CHANNEL // '+providerNames[provider].toUpperCase()}
-async function checkHealth(){try{const r=await api('/health?provider='+provider);if(!r.ok)throw new Error();const h=await r.json();showStatus(h.llm,h.model)}catch{showStatus(false)}}
+async function checkHealth(){try{const r=await api('/health?provider='+provider+(chosenModel?'&model='+encodeURIComponent(chosenModel):''));if(!r.ok)throw new Error();const h=await r.json();showStatus(h.llm,h.model)}catch{showStatus(false)}}
 function approvalCard(request){
   const card=document.createElement('div');card.className='message assistant approval';card.id='approval-'+request.id;
   const label=document.createElement('small');label.textContent='WAITING FOR YOUR APPROVAL';
@@ -158,26 +158,55 @@ function cameraCommand(text){
 $('cam-toggle').addEventListener('click',()=>setCamera(!cameraOn));
 $('cam-view').addEventListener('click',()=>showView(!viewShown));
 api('/camera').then(r=>r.json()).then(s=>{cameraOn=!!s.on;cameraUi()}).catch(()=>{});
+// Switches provider and, for Gemini, the model. Returns the message to show.
+function useModel(name,model=null){
+  provider=name;chosenModel=model;checkHealth();
+  return name==='local'?'Now using the local model.':'Now using '+providerNames[name]+(model?' ('+model+')':'')+'. Your messages are sent to their servers. Say or type "switch to local" to go back.';
+}
+// "/models": pick a provider, then one of its models.
+function modelsCommand(text){
+  const said=text.toLowerCase().replace(/[^a-z/ ]/g,' ').replace(/\s+/g,' ').trim();
+  return /^\/models?$/.test(said)||/^(?:please |hey |jarvis )*(?:show|list|switch|change)(?: the| my)? models(?: please)?$/.test(said);
+}
+async function modelMenu(){
+  let lists;
+  try{const r=await api('/models');if(!r.ok)throw new Error();lists=await r.json()}catch{return 'Backend is not reachable.'}
+  openChat();
+  const card=document.createElement('div');card.className='message assistant approval';
+  const title=document.createElement('p');
+  const row=document.createElement('div');row.className='model-choices';
+  function show(heading,choices){
+    title.textContent=heading;row.textContent='';
+    for(const [label,pick] of choices){const b=document.createElement('button');b.type='button';b.textContent=label;b.addEventListener('click',pick);row.append(b)}
+    $('messages').scrollTop=$('messages').scrollHeight;
+  }
+  function choose(name,model){card.remove();addMessage(useModel(name,model),'assistant')}
+  const providers=()=>show('Choose a provider',[['GROQ',()=>models('groq')],['GEMINI',()=>models('gemini')],['LOCAL',()=>choose('local')]]);
+  const models=name=>show(providerNames[name]+' models',[...lists[name].map(m=>[m,()=>choose(name,name==='gemini'?m:null)]),['BACK',providers]]);
+  card.append(title,row);$('messages').append(card);providers();
+  return 'Choose a model on screen.';
+}
 // Typed (/groq) or spoken ("switch to Grok model"). Speech often writes Groq as Grok, Grock or Croc.
 function modelCommand(text){
   const said=text.toLowerCase().replace(/[^a-z0-9/ ]/g,' ').replace(/\s+/g,' ').trim();
   const slash=said.match(/^\/(local|groq|gemini)$/);if(slash)return slash[1];
-  const m=said.match(/^(?:please |hey |jarvis )*(?:switch|change|go|use|swap)(?: back)?(?: over)?(?: to| the)?(?: to)?(?: the)? (local|qwen|lm studio|groq|grok|grock|croc|gemini|google)(?: ai)?(?: model)?(?: please)?$/);
+  const m=said.match(/^(?:please |hey |jarvis )*(?:switch|change|go|use|swap)(?: back)?(?: over)?(?: to| the)?(?: to)?(?: the)? (local|qwen|lm studio|groq|grok|grock|croc|gemini|germany|jiminy|google)(?: ai)?(?: model)?(?: please)?$/);
   if(!m)return null;
-  return /^(local|qwen|lm studio)$/.test(m[1])?'local':m[1]==='gemini'||m[1]==='google'?'gemini':'groq';
+  return /^(local|qwen|lm studio)$/.test(m[1])?'local':/^(gemini|germany|jiminy|google)$/.test(m[1])?'gemini':'groq';
 }
 async function reply_to(text){
   if(!voice)openChat();
   const cam=cameraCommand(text);
   if(cam){addMessage(text,'user');const note=await cam();addMessage(note,'assistant');return note}
+  if(modelsCommand(text)){addMessage(text,'user');return modelMenu()}
   const command=modelCommand(text);
-  if(command){provider=command;addMessage(text,'user');const note=provider==='local'?'Now using the local model.':'Now using '+providerNames[provider]+'. Your messages are sent to their servers. Say or type "switch to local" to go back.';addMessage(note,'assistant');checkHealth();return provider==='local'?note:'Now using '+providerNames[provider]+'.'}
+  if(command){addMessage(text,'user');const note=useModel(command);addMessage(note,'assistant');return note}
   busy=true;controller=new AbortController();showStop();addMessage(text,'user');activity('Operator command received');
   $('core-state').textContent='PROCESSING';$('speed').textContent='ACTIVE';document.body.classList.add('thinking');
   addMessage('...','assistant');const output=$('messages').lastElementChild.querySelector('p,div');
   let reply='',done=false,speed=null;
   try{
-    const response=await api('/chat',{method:'POST',signal:controller.signal,body:JSON.stringify({message:text,conversation_id:conversationId,provider})});
+    const response=await api('/chat',{method:'POST',signal:controller.signal,body:JSON.stringify({message:text,conversation_id:conversationId,provider,model:chosenModel})});
     if(response.status===401)throw new Error('Access denied. Open the private link shown when JARVIS starts.');
     if(!response.ok)throw new Error(response.status===422?'That message is too long (8000 characters maximum).':'Request failed ('+response.status+').');
     const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
