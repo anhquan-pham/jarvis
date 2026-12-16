@@ -252,7 +252,7 @@ let voice=null;
 function voiceButtons(on){processRow('VOICE ENGINE',on);const button=$('chat-voice-btn');button.classList.toggle('on',on);button.setAttribute('aria-pressed',on);$('chat-message').placeholder=on?'Voice mode on...':'Transmit a message...'}
 function voiceState(label,core,cls){if(voice)$('chat-message').placeholder=label.charAt(0)+label.slice(1).toLowerCase()+'...';$('voice-label').textContent=label;$('core-state').textContent=core;document.body.classList.remove('listening','thinking','speaking');if(cls)document.body.classList.add(cls)}
 function stopVoice(message){
-  const session=voice;if(!session)return;voice=null;if(session.skip)session.skip();
+  const session=voice;if(!session)return;voice=null;showLive('');if(session.skip)session.skip();
   clearInterval(session.timer);clearInterval(session.watch);if(session.recorder&&session.recorder.state!=='inactive'){session.recorder.onstop=null;session.recorder.stop()}
   if(session.player)session.player.pause();session.stream.getTracks().forEach(t=>t.stop());session.context.close();
   voiceState('VOICE STANDBY','AWAITING COMMAND');voiceButtons(false);$('voice-btn').innerHTML='<span>◉</span> ACTIVATE VOICE';
@@ -293,21 +293,48 @@ function listenWhenQuiet(session){
   voiceState('LISTENING','LISTENING','listening');let quiet=0;
   session.timer=setInterval(()=>{quiet=micLevel(session)>0.02?0:quiet+1;if(quiet>=7){clearInterval(session.timer);listen(session)}},100);
 }
+// The words heard so far, shown in the chat while you are still speaking.
+function showLive(text){
+  let live=$('live-speech');
+  if(!text)return live&&live.remove();
+  if(!live){addMessage(text,'user');live=$('messages').lastElementChild;live.id='live-speech'}
+  live.querySelector('p,div').textContent=text+' …';$('messages').scrollTop=$('messages').scrollHeight;
+}
+async function transcribeAudio(audio){
+  const response=await api('/voice/transcribe',{method:'POST',body:audio}),data=await response.json();
+  if(!response.ok)throw new Error(data.error||'Transcription failed');
+  return data.text;
+}
 function listen(session){
   if(voice!==session)return;
   voiceState('LISTENING','LISTENING','listening');
   const recorder=new MediaRecorder(session.stream),chunks=[],samples=new Float32Array(session.analyser.fftSize);
   session.recorder=recorder;
   let started=Date.now(),lastSound=0,loud=0;const noise={};
-  recorder.ondataavailable=e=>chunks.push(e.data);
-  recorder.onstop=()=>{clearInterval(session.timer);if(lastSound)handleSpeech(session,new Blob(chunks,{type:recorder.mimeType}));else listen(session)};
-  recorder.start();
+  // One transcription at a time runs while you speak. "covered" is how far into the speech it reaches.
+  let chunkAt=0,covered=0,partial=null,busyPartial=false;
+  recorder.ondataavailable=e=>{chunks.push(e.data);chunkAt=Date.now()};
+  const audio=()=>new Blob(chunks,{type:recorder.mimeType});
+  function preview(){
+    if(busyPartial||!lastSound||!chunks.length||covered>=lastSound+300)return;
+    busyPartial=true;covered=chunkAt;
+    partial=transcribeAudio(audio()).then(text=>{if(voice===session&&session.recorder===recorder&&recorder.state==='recording')showLive(text);return text})
+      .catch(()=>null).finally(()=>busyPartial=false);
+  }
+  recorder.onstop=()=>{
+    clearInterval(session.timer);
+    if(!lastSound){showLive('');return listen(session)}
+    // If the last preview already heard everything, use it instead of transcribing again.
+    handleSpeech(session,audio(),covered>=lastSound+300?partial:null);
+  };
+  recorder.start(250);
   session.timer=setInterval(()=>{
     session.analyser.getFloatTimeDomainData(samples);
     const level=Math.sqrt(samples.reduce((sum,x)=>sum+x*x,0)/samples.length),now=Date.now();
     const limit=speechLimit(noise,level);
     loud=level>limit?loud+1:0;
     if(loud>=2||(lastSound&&level>limit))lastSound=now;
+    preview();
     // Stop after a pause, after 30 seconds, or restart if nothing was said.
     if((lastSound&&now-lastSound>1200)||now-started>(lastSound?30000:8000))recorder.stop();
   },50);
@@ -334,6 +361,7 @@ function recordUntil(session,stillWanted){
   });
 }
 function discardRecording(session){
+  showLive('');
   clearInterval(session.timer);
   if(session.recorder&&session.recorder.state!=='inactive'){session.recorder.onstop=null;session.recorder.stop()}
 }
@@ -369,16 +397,17 @@ async function voiceApproval(session,id){
   // A typed request has no voice turn waiting, so go back to normal listening.
   const resolved=setInterval(()=>{if(voice!==session)return clearInterval(resolved);if(!waiting()){clearInterval(resolved);if(!session.handling)listen(session)}},100);
 }
-async function handleSpeech(session,audio){
+async function handleSpeech(session,audio,heard){
   session.handling=true;
   try{
     voiceState('TRANSCRIBING','TRANSCRIBING','thinking');
-    let response=await api('/voice/transcribe',{method:'POST',body:audio});
-    let data=await response.json();if(!response.ok)throw new Error(data.error||'Transcription failed');
+    let response;
+    const text=(await heard)??await transcribeAudio(audio);
+    showLive('');
     if(voice!==session)return;
-    if(data.text){
+    if(text){
       voiceState('THINKING','PROCESSING','thinking');session.interrupted=false;session.bargedIn=false;watchForSpeech(session);
-      const reply=await send(data.text);
+      const reply=await send(text);
       if(voice!==session)return;
       if(reply&&!session.interrupted){
         response=await api('/voice/speak',{method:'POST',body:JSON.stringify({text:spoken(reply).slice(0,20000)})});
