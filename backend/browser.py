@@ -152,7 +152,7 @@ def _prepare(ref: str, title: str, extra: str, act, risky: bool = False) -> Pend
         return _on_thread(go)
 
     return Pending(title, f"Element: {description}{extra}\nPage: {address}", execute,
-                   "" if risky else trust.site_target(address), risky)
+                   "" if risky or trust.is_personal(description + extra) else trust.site_target(address), risky)
 
 
 def browser_click(ref: str) -> Pending:

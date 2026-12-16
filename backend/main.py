@@ -31,8 +31,7 @@ SYSTEM_PROMPT = (
     "browser and are only available when the user says 'use your browser'. "
     "To click or type in any app that is open on this PC, call app_read, then app_click or app_type "
     "with the element number. This works for every open app, not only the ones listed above. "
-    "Read the app again after each action. The user approves each action, so just call the tool. "
-    "Use trust only when the user asks to stop being asked about a website or app. "
+    "Read the app again after each action. The app asks the user when needed, so just call the tool. "
     "To open a file or folder, use open_path; if you only know its name, find_files first: it searches every drive, so never ask the user for the location. "
     "Read a file before editing it. File changes and commands are shown to the user "
     "for approval, so just call the tool instead of asking first. "
@@ -69,7 +68,7 @@ MAX_AUDIO = 5_000_000
 
 class ExtensionReply(BaseModel):
     id: str | None = None
-    result: list | bool | None = None
+    result: list | dict | bool | None = None
 
 
 def sse(event: str, data: dict) -> str:
@@ -239,7 +238,6 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
                         {"role": "user", "content": request.message},
                     ]
                     searched = private = False
-                    grants: set[str] = set()  # sites and apps approved "for this task" (this message)
                     started_at = halts["count"]
                     allowed = tools.allowed_tools(request.message, browser.is_open())
                     schemas = [s for s in tools.SCHEMAS if s["function"]["name"] in allowed]
@@ -275,11 +273,10 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
                             else:
                                 outcome = await asyncio.to_thread(tools.run, name, arguments, searched, private)
                             if isinstance(outcome, workspace.Pending):
-                                # Risky actions (send, buy, delete...) always ask. Allowed sites and apps
-                                # skip the card, but never after reading web search results.
+                                # Clicks and typing run without asking. Risky or private ones (no
+                                # target) still ask, as does anything after reading web search results.
                                 can_allow = bool(outcome.target) and not outcome.risky
-                                if can_allow and not searched and (
-                                        outcome.target in grants or trust.is_trusted(outcome.target)):
+                                if can_allow and not searched:
                                     yield sse("action.auto", {"title": outcome.title, "detail": outcome.detail})
                                     outcome = await asyncio.to_thread(tools.approve, outcome)
                                 else:
@@ -287,15 +284,12 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
                                     try:
                                         yield sse("approval.required", {
                                             "id": key, "title": outcome.title, "detail": outcome.detail,
-                                            "seconds": approvals.timeout, "task": can_allow})
+                                            "seconds": approvals.timeout})
                                         decision = await approvals.wait(key)
                                     finally:
                                         approvals.pending.pop(key, None)
-                                    scope = approvals.scopes.pop(key, "once")
                                     yield sse("approval.resolved", {"id": key, "decision": decision})
                                     if decision == "approved":
-                                        if can_allow and scope == "task":
-                                            grants.add(outcome.target)
                                         outcome = await asyncio.to_thread(tools.approve, outcome)
                                     else:
                                         outcome = (False, f"Not done: the request was {decision}. Do not retry it.")

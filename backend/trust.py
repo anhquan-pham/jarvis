@@ -31,6 +31,37 @@ RISKY_WORDS = (
 RISKY = re.compile(r"\b(" + "|".join(w.replace(" ", r"\s+") for w in RISKY_WORDS) + r")\b", re.I)
 
 
+# Banking and email: clicks and typing there always ask.
+BLOCKED_SITES = (
+    "rbc.com", "rbcroyalbank.com", "royalbank.com", "td.com", "tdcanadatrust.com", "scotiabank.com",
+    "bmo.com", "cibc.com", "atb.com", "nbc.ca", "tangerine.ca", "simplii.com", "servus.ca",
+    "wealthsimple.com", "paypal.com",
+)
+EMAIL_SITES = (
+    "mail.google.com", "outlook.live.com", "outlook.office.com", "outlook.office365.com",
+    "mail.yahoo.com", "mail.proton.me",
+)
+# Email apps, and web browsers, which could be showing a bank or an inbox.
+PRIVATE_APPS = {"outlook", "olk", "hxoutlook", "thunderbird", "chrome", "msedge", "firefox", "brave", "opera"}
+# A field label or typed text that looks like personal information.
+PERSONAL = re.compile(
+    r"password|passcode|e-?mail|phone|address|birth|passport|social insurance|\bsin\b|"
+    r"credit|debit|card number|\bcvv\b|bank|account number|(first|last|full) ?name|"
+    r"[\w.+-]+@[\w-]+\.\w+|\d[\d ()-]{5,}\d", re.I)
+
+
+def on_sites(url: str, sites: tuple) -> bool:
+    try:
+        host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return False
+    return any(host == s or host.endswith("." + s) for s in sites)
+
+
+def is_personal(text: str) -> bool:
+    return bool(PERSONAL.search(text))
+
+
 def is_risky(text: str) -> bool:
     """True if a button, link or field looks like it sends, buys, deletes or confirms something."""
     return bool(RISKY.search(text.replace("_", " ")))
@@ -56,6 +87,8 @@ def site_target(url: str) -> str:
         host = (urlsplit(url).hostname or "").lower().rstrip(".")
     except ValueError:
         return ""
+    if on_sites(url, BLOCKED_SITES + EMAIL_SITES):
+        return ""
     host = host.removeprefix("www.")
     return f"site:{host}" if "." in host else ""
 
@@ -63,7 +96,7 @@ def site_target(url: str) -> str:
 def app_target(process: str) -> str:
     """'app:notepad' for a process name, or '' for apps that must always ask."""
     stem = process.strip().lower().removesuffix(".exe")
-    return "" if not stem or stem in NEVER_APPS else f"app:{stem}"
+    return "" if not stem or stem in NEVER_APPS | PRIVATE_APPS else f"app:{stem}"
 
 
 def trusted() -> list[str]:

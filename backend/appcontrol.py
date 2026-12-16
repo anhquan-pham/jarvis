@@ -224,7 +224,8 @@ def _prepare(ref: str, verb: str, extra: str, act, risky: bool = False) -> Pendi
         return _on_thread(go)
 
     return Pending(f"{verb} in {stem(process)}", f"Element: {description}{extra}\nWindow: {title[:150]}",
-                   execute, "" if risky else trust.app_target(process), risky)
+                   execute,
+                   "" if risky or trust.is_personal(description + extra) else trust.app_target(process), risky)
 
 
 def _click(element) -> None:

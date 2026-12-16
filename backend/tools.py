@@ -54,7 +54,8 @@ def check_url(url: str) -> str:
 
 def open_url(url: str) -> str:
     url = check_url(url)
-    if not webbrowser.open(url):
+    # A new tab through the extension; the system browser only if it is not connected.
+    if not tabs.open_tab(url) and not webbrowser.open(url):
         raise ToolError("No web browser could be opened.")
     return f"Opened {url}"
 
@@ -205,6 +206,12 @@ FILE_TOOLS = {
     "find_files": (files.find_files, "Find files and folders by name on any drive, when the full path is unknown. Several words are fine, for example 'report 2024'.",
                    {"name": "Part of the name"}, None),
     "list_tabs": (tabs.list_tabs, "List the tabs open in the user's Chrome.", {}, None),
+    "read_page": (tabs.read_page, "Read the text of a page open in the user's Chrome.",
+                  {"match": "Part of the tab title or address. Leave empty for the page used last"}, []),
+    "page_click": (tabs.page_click, "Click a numbered element on the page last read with read_page. The app asks the user itself when needed.",
+                   {"ref": "Element number"}, None),
+    "page_type": (tabs.page_type, "Type into a numbered field on the page last read with read_page. The app asks the user itself when needed.",
+                  {"ref": "Element number", "text": "Text to type", "submit": "yes to press Enter"}, ["ref", "text"]),
     "close_tab": (tabs.close_tab, "Close a website or tab in the user's Chrome. The user must approve.",
                   {"match": "Part of the tab title or address, for example youtube"}, None),
     "close_app": (close_app, "Close an app on this PC. The user must approve.",
@@ -224,11 +231,6 @@ FILE_TOOLS = {
                   {"ref": "Element number"}, None),
     "app_type": (appcontrol.app_type, "Type into a numbered field of the app last read with app_read. The user must approve unless the app is allowed.",
                  {"ref": "Element number", "text": "Text to type", "submit": "yes to press Enter"}, ["ref", "text"]),
-    "trust": (trust.trust, "Stop asking for approval before clicking and typing in a website or app. Only when the user asks for it, for example 'from now on do not ask for github.com'. The user must confirm.",
-              {"name": "Website address or app name"}, None),
-    "untrust": (trust.untrust, "Ask for approval again for a website or app that was allowed.",
-                {"name": "Website or app name"}, None),
-    "list_trusted": (trust.list_trusted, "Show the websites and apps that are allowed without asking.", {}, None),
     "remember": (memory.remember, "Save a short note about the user. Only when the user asks you to remember something.",
                  {"note": "The fact to save, as a short sentence"}, None),
     "forget": (memory.forget, "Delete a saved note.", {"match": "Words from the note to delete"}, None),
@@ -250,7 +252,7 @@ FILE_TOOLS = {
 SCHEMAS = [_schema(n, d, {a: h}) for n, (_, a, d, h) in TOOLS.items()]
 SCHEMAS += [_schema(n, d, f, r) for n, (_, d, f, r) in FILE_TOOLS.items()]
 NETWORK = ("open_url", "web_search", "open_app")
-PRIVATE = ("search_chats", "list_memory", "find_files", "list_tabs", "list_files", "read_file", "run_command", "get_deadlines",
+PRIVATE = ("search_chats", "list_memory", "find_files", "list_tabs", "read_page", "list_files", "read_file", "run_command", "get_deadlines",
            "browser_open", "browser_read", "browser_click", "browser_type",
            "app_read", "app_click", "app_type")
 
