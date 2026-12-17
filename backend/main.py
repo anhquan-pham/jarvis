@@ -277,6 +277,7 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
                         messages.append(
                             {"role": "assistant", "content": "".join(text_now), "tool_calls": calls}
                         )
+                        declined = None  # set when the user does not approve an action
                         for call in calls[:5]:
                             if halts["count"] != started_at:
                                 raise LLMError("Stopped by the kill switch.")
@@ -307,6 +308,7 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
                                     if decision == "approved":
                                         outcome = await asyncio.to_thread(tools.approve, outcome)
                                     else:
+                                        declined = (outcome.title, decision)
                                         outcome = (False, f"Not done: the request was {decision}. Do not retry it.")
                             ok, result = outcome
                             searched = searched or name == "web_search"
@@ -329,6 +331,16 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
                             messages.append(
                                 {"role": "tool", "tool_call_id": call["id"], "content": result}
                             )
+                            if declined:
+                                break
+                        if declined:
+                            # The app answers itself: a model may claim success for a refused action.
+                            title, decision = declined
+                            why = "You rejected it" if decision == "rejected" else "The approval timed out"
+                            note = ("\n\n" if reply else "") + f"{why}, so I did not do this: {title}."
+                            reply.append(note)
+                            yield sse("message.delta", {"text": note})
+                            break
                         # Every call needs an answer, including any over the limit.
                         for call in calls[5:]:
                             messages.append({"role": "tool", "tool_call_id": call["id"],

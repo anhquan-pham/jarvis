@@ -43,6 +43,13 @@ Built with Python, FastAPI, SQLite and plain HTML, CSS and JavaScript.
 
 `autostart.py off` turns it off. To stop a hidden JARVIS, end `pythonw.exe` in Task Manager. Messages go to `data/jarvis.log`. LM Studio must be running for local chat.
 
+## Desktop widget (optional)
+
+    .\.venv\Scripts\python -m pip install -r requirements-widget.txt
+    .\.venv\Scripts\python widget.py shortcut
+
+Double-click **JARVIS** on the desktop. Click the floating logo to chat, drag it to move, right-click to quit. **Mic** records until you pause and reads the reply aloud. Approvals are clicked in the widget. The widget keeps its own conversation; camera and voice approval stay in the web page.
+
 ## Closing Chrome tabs (optional)
 1. Run `.\.venv\Scripts\python setup_extension.py`.
 2. In Chrome, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension` folder.

@@ -133,3 +133,22 @@ def test_close_app_waits_for_approval(monkeypatch, name, expected):
 def test_close_file_explorer_never_ends_the_desktop():
     action = tools.run("close_app", '{"name": "file explorer"}', False)
     assert "taskkill" not in action.detail
+
+
+def test_rejected_action_is_never_reported_as_done(tmp_path, monkeypatch):
+    from backend import workspace
+    from backend.approvals import Approvals
+
+    ran = []
+    monkeypatch.setitem(tools.TOOLS, "open_url", (
+        lambda url: workspace.Pending("Run test", url, lambda: ran.append(url) or "ok"), "url", "", ""))
+
+    async def reject(self, key):
+        self.pending.pop(key, None)
+        return "rejected"
+
+    monkeypatch.setattr(Approvals, "wait", reject)
+    body, seen = run_chat(tmp_path, [tool_call("open_url", '{"url": "a.com"}'),
+                                     sse({"content": "Successfully executed."})])
+    assert ran == [] and len(seen) == 1
+    assert "did not do this: Run test" in body and "Successfully" not in body and "message.completed" in body
