@@ -1,0 +1,2 @@
+# Only needed for the desktop widget (widget.py).
+PySide6>=6.7
