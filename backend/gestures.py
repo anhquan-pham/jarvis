@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .config import ROOT
 from .errors import ToolError
-from .volume import ClawKnob, press_steps
+from .volume import ClawKnob, is_claw, press_steps
 
 MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
              "hand_landmarker/float16/1/hand_landmarker.task")
@@ -89,6 +89,30 @@ def minimize_window(user32=None) -> None:
     if name.value in ("Progman", "WorkerW", "Shell_TrayWnd"):  # the desktop and taskbar stay
         return
     user32.PostMessageW(window, 0x0112, 0xF020, 0)  # WM_SYSCOMMAND, SC_MINIMIZE
+
+
+def gesture_name(hands) -> str:
+    """The gesture being held up now, for the camera preview. Same order as GestureEngine.update."""
+    if not hands:
+        return "No hand"
+    if len(hands) == 1 and is_claw(hands[0]):
+        return "Claw: Volume"
+    if len(hands) == 2:
+        return "10 Fingers: Alt + F4" if all(all_five_up(h) for h in hands) else "Two Hands: Clap"
+    lms = hands[0]
+    index, middle, ring, pinky = (_up(lms, t, p) for t, p in ((8, 6), (12, 10), (16, 14), (20, 18)))
+    thumb = _thumb_out(lms)
+    if index and not (middle or ring or pinky):
+        return "Point: Move Cursor"
+    if index and middle and not (ring or pinky):
+        return "Two Fingers: Scroll"
+    if not (index or middle or ring or pinky):
+        if not thumb:
+            return "Fist: Click"
+        dx = lms[4].x - lms[2].x
+        if abs(dx) > 0.035:
+            return "Thumb Right: +5s" if dx > 0 else "Thumb Left: -5s"
+    return "No gesture"
 
 
 class GestureEngine:
@@ -333,6 +357,11 @@ class Camera:
                 last = now
                 if shown and now - shown_at < 1.5:
                     cv2.putText(img, shown, (10, 70), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2)
+                name = gesture_name(found)
+                (width, _), _ = cv2.getTextSize(name, cv2.FONT_HERSHEY_SIMPLEX, 0.7, 2)
+                for colour, thickness in (((0, 0, 0), 5), ((0, 255, 255), 2)):  # dark outline, then text
+                    cv2.putText(img, name, (w - width - 10, h - 12),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.7, colour, thickness)
                 done, buffer = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 70])
                 if done:
                     with self.lock:
