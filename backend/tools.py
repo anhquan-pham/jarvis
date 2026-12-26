@@ -8,7 +8,7 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import appcontrol, browser, deadlines, files, memory, tabs, trust, workspace
+from . import appcontrol, browser, deadlines, files, memory, tabs, trust, volume, workspace
 from .errors import ToolError
 
 APPS_FILE = Path(__file__).resolve().parent.parent / "config" / "apps.json"
@@ -201,6 +201,8 @@ TOOLS = {
 PATH = "File path, full or relative to the first allowed folder"
 # name: (function, description, fields, required fields)
 FILE_TOOLS = {
+    "volume": (volume.control, "Change this PC's volume. Use for louder, quieter, mute, unmute or a set level.",
+               {"action": "up, down, set or mute", "amount": "Percent from 0 to 100; leave empty for 10"}, ["action"]),
     "open_path": (files.open_path, "Open a file or folder on this PC in its normal app.",
                   {"path": "Full path, or for example Downloads/report.pdf"}, None),
     "find_files": (files.find_files, "Find files and folders by name on any drive, when the full path is unknown. Several words are fine, for example 'report 2024'.",

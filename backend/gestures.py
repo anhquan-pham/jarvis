@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .config import ROOT
 from .errors import ToolError
+from .volume import ClawKnob, press_steps
 
 MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
              "hand_landmarker/float16/1/hand_landmarker.task")
@@ -104,6 +105,7 @@ class GestureEngine:
         self.active = None
         self.started = 0.0
         self.last_action = float("-inf")
+        self.knob = ClawKnob()
 
     def _hold(self, name, now, hold=0.7, cooldown=1.5) -> bool:
         if self.active != name:
@@ -117,6 +119,13 @@ class GestureEngine:
     def update(self, hands: list, now: float | None = None) -> str | None:
         """hands: a list of landmark lists (one per hand). Returns text to show, if an action ran."""
         now = time.time() if now is None else now
+        claw, steps = self.knob.update(hands, now)
+        if claw:  # no other gesture while the claw is in use
+            self.prev_y = self.active = None
+            if steps:
+                press_steps(steps)
+                return f"Volume {'+' if steps > 0 else '-'}{abs(steps) * 2}%"
+            return None
         if not hands:
             self.prev_y = None
             return None
