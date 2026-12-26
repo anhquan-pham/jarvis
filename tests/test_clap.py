@@ -14,8 +14,8 @@ class Keys:
     def __init__(self):
         self.pressed = []
 
-    def hotkey(self, *keys):
-        self.pressed.append(keys)
+    def minimize(self):
+        self.pressed.append("minimize")
 
 
 def run(*frames):
@@ -31,7 +31,7 @@ TOGETHER = [hand(0.46), hand(0.54)]
 
 
 def test_clap_minimizes_once():
-    assert run((0.0, APART), (0.2, TOGETHER), (0.3, TOGETHER)) == [("win", "down")]
+    assert run((0.0, APART), (0.2, TOGETHER), (0.3, TOGETHER)) == ["minimize"]
 
 
 def test_slow_or_already_together_is_not_a_clap():
@@ -41,3 +41,24 @@ def test_slow_or_already_together_is_not_a_clap():
 
 def test_stacked_hands_are_not_a_clap():
     assert run((0.0, APART), (0.2, [hand(0.5, 0.2), hand(0.5, 0.8)])) == []
+
+
+class User32:
+    def __init__(self, kind):
+        self.kind, self.sent = kind, []
+
+    def GetForegroundWindow(self):
+        return 7
+
+    def GetClassNameW(self, window, buffer, size):
+        buffer.value = self.kind
+
+    def PostMessageW(self, *message):
+        self.sent.append(message)
+
+
+def test_minimize_skips_the_desktop():
+    window, desktop = User32("Chrome_WidgetWin_1"), User32("Progman")
+    gestures.minimize_window(window)
+    gestures.minimize_window(desktop)
+    assert window.sent == [(7, 0x0112, 0xF020, 0)] and desktop.sent == []

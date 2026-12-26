@@ -66,6 +66,31 @@ def _clap_gap(hands) -> float | None:
     return abs(x1 - x2) / size if abs(y1 - y2) <= size else None
 
 
+def minimize_window(user32=None) -> None:
+    """Minimize the window in front, the same as clicking its minimize button (Windows only).
+
+    Win+Down is not used: on a maximized window it only restores it the first time.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    if user32 is None:
+        if os.name != "nt":
+            return
+        user32 = ctypes.windll.user32
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    window = user32.GetForegroundWindow()
+    if not window:
+        return
+    name = ctypes.create_unicode_buffer(256)
+    user32.GetClassNameW(window, name, 256)
+    if name.value in ("Progman", "WorkerW", "Shell_TrayWnd"):  # the desktop and taskbar stay
+        return
+    user32.PostMessageW(window, 0x0112, 0xF020, 0)  # WM_SYSCOMMAND, SC_MINIMIZE
+
+
 class GestureEngine:
     """Turns hand landmarks into mouse and keyboard actions. No camera code in here."""
 
@@ -109,7 +134,7 @@ class GestureEngine:
             elif (gap is not None and gap < CLAP_TOUCH and now - self.apart_at <= CLAP_TIME
                     and now - self.last_action >= 2.0):
                 self.apart_at, self.last_action, self.active = float("-inf"), now, None
-                self.actions.hotkey("win", "down")
+                self.actions.minimize()
                 return "Clap: Minimize Window"
             if all(all_five_up(hand) for hand in hands):
                 if self._hold("alt_f4", now, hold=ALT_F4_HOLD):
@@ -186,6 +211,7 @@ class Actions:
     click = lambda self: self._do("click")
     press = lambda self, key: self._do("press", key)
     hotkey = lambda self, *keys: self._do("hotkey", *keys)
+    minimize = lambda self: minimize_window()
 
 
 class Camera:
