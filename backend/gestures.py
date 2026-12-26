@@ -49,50 +49,21 @@ def all_five_up(lms) -> bool:
     return _thumb_out(lms) and all(_up(lms, t, p) for t, p in ((8, 6), (12, 10), (16, 14), (20, 18)))
 
 
-def _palm_normal_y(lms) -> float:
-    """Vertical component of the palm normal from the 3D hand landmarks."""
-    # Wrist -> index MCP and wrist -> pinky MCP span the palm.
-    a = (lms[5].x - lms[0].x, lms[5].y - lms[0].y, lms[5].z - lms[0].z)
-    b = (lms[17].x - lms[0].x, lms[17].y - lms[0].y, lms[17].z - lms[0].z)
-    # Cross-product Y component. Its sign distinguishes the two palm orientations.
-    return a[2] * b[0] - a[0] * b[2]
+CLAP_APART = 2.0  # hand lengths between the palms before the hands count as apart
+CLAP_TOUCH = 1.0  # hand lengths between the palms that count as together
+CLAP_TIME = 0.7   # seconds to get from apart to together
 
 
-def _hand_center_y(lms) -> float:
-    return (lms[0].y + lms[5].y + lms[9].y + lms[13].y + lms[17].y) / 5
+def _clap_gap(hands) -> float | None:
+    """Sideways distance between two palms in hand lengths, or None if they are not level."""
+    def centre(lms):
+        points = [lms[i] for i in (0, 5, 9, 13, 17)]
+        return sum(p.x for p in points) / 5 * 4 / 3, sum(p.y for p in points) / 5
 
-
-def _vertical_clap_contact(hands) -> bool:
-    """Detect a stacked clap: upper palm faces down, lower palm faces up."""
-    if len(hands) != 2:
-        return False
-
-    first, second = hands
-    y1, y2 = _hand_center_y(first), _hand_center_y(second)
-    top, bottom = (first, second) if y1 < y2 else (second, first)
-
-    top_y = _hand_center_y(top)
-    bottom_y = _hand_center_y(bottom)
-    palm_scale = sum(
-        max(math.hypot(hand[5].x - hand[17].x, hand[5].y - hand[17].y), 0.001)
-        for hand in hands
-    ) / 2
-
-    # Keep the hands stacked rather than side-by-side.
-    x_top = (top[0].x + top[9].x + top[17].x) / 3
-    x_bottom = (bottom[0].x + bottom[9].x + bottom[17].x) / 3
-    stacked = abs(x_top - x_bottom) < 1.5 * palm_scale
-    separated_or_touching = 0.15 * palm_scale < bottom_y - top_y < 2.2 * palm_scale
-
-    # The palms must face opposite vertical directions (towards each other).
-    top_normal = _palm_normal_y(top)
-    bottom_normal = _palm_normal_y(bottom)
-    opposing_palms = top_normal * bottom_normal < 0
-    clearly_oriented = min(abs(top_normal), abs(bottom_normal)) > 0.00002
-
-    # Trigger at contact: palm centers nearly meet after moving together.
-    contact = bottom_y - top_y < 0.75 * palm_scale
-    return stacked and separated_or_touching and opposing_palms and clearly_oriented and contact
+    # Wrist to middle knuckle stays visible even when the palm is seen from the side.
+    size = max(sum(math.hypot((h[9].x - h[0].x) * 4 / 3, h[9].y - h[0].y) for h in hands) / 2, 0.001)
+    (x1, y1), (x2, y2) = centre(hands[0]), centre(hands[1])
+    return abs(x1 - x2) / size if abs(y1 - y2) <= size else None
 
 
 class GestureEngine:
@@ -106,6 +77,7 @@ class GestureEngine:
         self.started = 0.0
         self.last_action = float("-inf")
         self.knob = ClawKnob()
+        self.apart_at = float("-inf")  # when the two hands were last apart
 
     def _hold(self, name, now, hold=0.7, cooldown=1.5) -> bool:
         if self.active != name:
@@ -131,11 +103,14 @@ class GestureEngine:
             return None
         if len(hands) == 2:
             self.prev_y = None
-            if _vertical_clap_contact(hands):
-                if self._hold("minimize_window", now, hold=0.15, cooldown=2.0):
-                    self.actions.hotkey("win", "down")
-                    return "Vertical Clap: Minimize Window"
-                return None
+            gap = _clap_gap(hands)
+            if gap is not None and gap > CLAP_APART:
+                self.apart_at = now
+            elif (gap is not None and gap < CLAP_TOUCH and now - self.apart_at <= CLAP_TIME
+                    and now - self.last_action >= 2.0):
+                self.apart_at, self.last_action, self.active = float("-inf"), now, None
+                self.actions.hotkey("win", "down")
+                return "Clap: Minimize Window"
             if all(all_five_up(hand) for hand in hands):
                 if self._hold("alt_f4", now, hold=ALT_F4_HOLD):
                     self.actions.hotkey("alt", "f4")
