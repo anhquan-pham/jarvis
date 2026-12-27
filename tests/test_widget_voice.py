@@ -104,3 +104,46 @@ def test_asking_for_the_web_interface_opens_it_without_the_model(panel, monkeypa
     monkeypatch.setattr(widget, "open_web", lambda: opened.append(True) or True)
     panel.send("open the web interface")
     assert opened and "/chat" not in panel.posted and "Opening" in panel.log.toPlainText()
+
+
+def show_card(p, age=5):
+    p.handle("approval.required", {"id": "a1", "title": "Run", "detail": "dir", "task": True})
+    p.card_shown -= age
+    p.posted.clear()
+
+
+def press_enter(widget_under_focus):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    QTest.keyClick(widget_under_focus, Qt.Key_Return)
+
+
+def test_enter_approves_once(panel):
+    show_card(panel)
+    press_enter(panel.input)
+    press_enter(panel.input)
+    assert panel.posted.count("/approvals/a1") == 1
+
+
+def test_enter_right_after_the_card_appears_is_ignored(panel):
+    show_card(panel, age=0)
+    press_enter(panel.input)
+    assert "/approvals/a1" not in panel.posted
+
+
+def test_enter_does_not_approve_while_typing_or_on_a_button(panel, monkeypatch):
+    show_card(panel)
+    monkeypatch.setattr(panel, "focusWidget", lambda: panel.reject_button)
+    press_enter(panel)
+    assert "/approvals/a1" not in panel.posted
+    monkeypatch.setattr(panel, "focusWidget", lambda: panel.input)
+    panel.input.setText("wait")
+    press_enter(panel.input)
+    assert "/approvals/a1" not in panel.posted
+
+
+def test_enter_without_a_card_does_nothing(panel):
+    panel.posted.clear()
+    press_enter(panel.input)
+    assert not panel.posted

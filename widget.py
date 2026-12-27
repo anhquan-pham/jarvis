@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import wave
 from pathlib import Path
 
@@ -46,6 +47,8 @@ QPushButton { background:rgba(11,67,89,0.55); color:#9ceeff; border:1px solid #2
 QPushButton:hover { border:1px solid #58eaff; background:rgba(24,144,177,0.45); }
 QPushButton:disabled { color:#4c8ca3; }
 """
+# An Enter pressed just as the approval card appears was meant for something else.
+ENTER_DELAY = 0.8
 # Voice mode limits. A tick is 100 ms.
 QUIET_TICKS, MAX_TICKS, PREROLL_TICKS = 13, 300, 5
 # Talking over JARVIS stops it: this many loud ticks out of the last few.
@@ -271,6 +274,7 @@ class Panel(QWidget):
         self.heard_bytes, self.utterance, self.recent = bytearray(), bytearray(), []
         self.heard, self.quiet, self.loud = False, 0, 0
         self.wake_started, self.idle = False, 0
+        self.card_shown, self.sent_message = 0.0, False
         self.buffer, self.reply_text, self.spoken_turn, self.log_before = b"", "", False, ""
 
         frame = QFrame(objectName="panel")
@@ -318,7 +322,7 @@ class Panel(QWidget):
         bottom = QHBoxLayout()
         self.input = QLineEdit(placeholderText="Ask J.A.R.V.I.S...")
         self.input.setMaxLength(8000)
-        self.input.returnPressed.connect(lambda: self.send(self.input.text()))
+        self.input.returnPressed.connect(self.submit)
         bottom.addWidget(self.input)
         self.voice_button = ReactorButton(48, self)
         self.voice_button.setToolTip("Voice mode on or off")
@@ -359,6 +363,11 @@ class Panel(QWidget):
         return self.net.post(request, QByteArray(data))
 
     # ---- chat ----
+    def submit(self):
+        # The same key press reaches keyPressEvent next, after the box has been emptied.
+        self.sent_message = bool(self.input.text().strip())
+        self.send(self.input.text())
+
     def send(self, text: str, spoken: bool = False):
         text = text.strip()
         if not text:
@@ -474,6 +483,7 @@ class Panel(QWidget):
             for button in (self.approve_button, self.task_button, self.reject_button):
                 button.setEnabled(True)
             self.card.show()
+            self.card_shown = time.monotonic()
             self.show()
             self.state.emit("approval")
             if self.audio:
@@ -754,8 +764,18 @@ class Panel(QWidget):
             self.level.emit(0.0)
             self.spoken_done()
 
+    def enter_approves(self, e) -> bool:
+        """Enter means Approve while the card is up, unless you are typing or a button is selected."""
+        return (e.key() in (Qt.Key_Return, Qt.Key_Enter) and not e.isAutoRepeat() and bool(self.approval)
+                and self.approve_button.isEnabled() and not self.input.text().strip()
+                and not isinstance(self.focusWidget(), (QPushButton, QComboBox))
+                and time.monotonic() - self.card_shown > ENTER_DELAY)
+
     def keyPressEvent(self, e):
-        if e.key() == Qt.Key_Escape:
+        sent, self.sent_message = self.sent_message, False
+        if not sent and self.enter_approves(e):
+            self.decide(True)
+        elif e.key() == Qt.Key_Escape:
             if self.stream or self.fetching or self.phase == "speak":
                 self.interrupt()
             else:
