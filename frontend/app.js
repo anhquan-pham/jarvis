@@ -264,8 +264,26 @@ async function startVoice(){
   catch{activity('Microphone blocked or missing');$('voice-label').textContent='NO MICROPHONE';return}
   const context=new AudioContext(),analyser=context.createAnalyser();context.createMediaStreamSource(stream).connect(analyser);
   voice={stream,context,analyser,player:new Audio()};
+  followVoice(voice);
   $('voice-btn').innerHTML='<span>◉</span> STOP VOICE';document.querySelector('.voice-state small').textContent='MICROPHONE ON';
   activity('Voice mode on');voiceButtons(true);openChat();listen(voice);
+}
+// While JARVIS talks, the core and logo blink with the loudness of its voice.
+function followVoice(session){
+  const out=session.context.createAnalyser();out.fftSize=512;
+  session.context.createMediaElementSource(session.player).connect(out);out.connect(session.context.destination);
+  const samples=new Float32Array(out.fftSize);
+  function frame(){
+    const talking=voice===session&&!session.player.paused&&!session.player.ended;
+    document.body.classList.toggle('voiced',talking);
+    if(talking){
+      out.getFloatTimeDomainData(samples);
+      const level=Math.sqrt(samples.reduce((sum,x)=>sum+x*x,0)/samples.length);
+      document.body.style.setProperty('--voice',Math.min(1,level*5).toFixed(2));
+    }
+    if(voice===session)requestAnimationFrame(frame);
+  }
+  session.context.resume();frame();
 }
 // Talking over a reply stops it. Raise BARGE_LEVEL if JARVIS interrupts itself.
 const BARGE_LEVEL=0.025,BARGE_TICKS=3,BARGE_WINDOW=8;
@@ -436,6 +454,11 @@ $('voice-btn').addEventListener('click',toggleVoice);$('chat-voice-btn').addEven
 function tick(){$('clock').textContent=stamp()}tick();setInterval(tick,1000);
 checkHealth();setInterval(()=>{if(!busy)checkHealth()},15000);
 window.addEventListener('hashchange',()=>{if(location.hash.includes('token='))location.reload()});
+// The rings turn slowly while listening and fast while working, without jumping.
+new MutationObserver(()=>{
+  const list=document.body.classList,rate=list.contains('thinking')?16:list.contains('listening')?4:1;
+  document.getAnimations().filter(a=>/^rotate/.test(a.animationName)).forEach(a=>a.updatePlaybackRate(rate));
+}).observe(document.body,{attributeFilter:['class']});
 // Real readings from the PC. Unknown values show as "--".
 function processRow(name,active){const row=[...document.querySelectorAll('.process')].find(r=>r.textContent.includes(name));if(!row)return;row.classList.toggle('muted',!active);row.querySelector('b').textContent=active?'ACTIVE':'STANDBY'}
 function meter(id,value){const strong=$(id);strong.firstChild.textContent=value??'--';strong.closest('.metric').querySelector('.meter i').style.width=(value??0)+'%'}

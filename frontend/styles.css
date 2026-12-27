@@ -29,8 +29,7 @@ body.listening .energy-ring{box-shadow:0 0 16px #30d7fa,0 0 45px rgba(35,202,244
 .approval{max-width:100%;border-left-color:#ffcf66}.approval pre{max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 Consolas,monospace;color:#c0e9f0;background:rgba(0,8,18,.6);border:1px solid var(--line);padding:9px}.approval-actions{display:flex;gap:8px}.approval-actions button{flex:1;border:1px solid rgba(80,220,247,.35);background:rgba(32,160,193,.15);color:#9befff;padding:9px;font:10px 'Orbitron',sans-serif;letter-spacing:1px;cursor:pointer}.approval-actions button:disabled{opacity:.4;cursor:default}
 .chat-input button.on{background:#58eaff;color:#02101c;box-shadow:0 0 12px #30d7fa}
 .chat-toggle{position:fixed;z-index:9;right:0;top:50%;transform:translateY(-50%);writing-mode:vertical-rl;padding:14px 7px;border:1px solid rgba(80,220,247,.45);border-right:0;background:rgba(3,23,39,.95);color:#9befff;font:10px 'Orbitron',sans-serif;letter-spacing:1.5px;cursor:pointer;transition:right .42s cubic-bezier(.2,.8,.2,1)}.chat-toggle.open{right:min(640px,94vw)}.command-form button.stop-btn{margin-right:8px}.stop-btn[hidden]{display:none}
-/* Centre blinks slowly while listening and quickly while responding. */
-body.listening .energy-ring,body.listening .core-name{animation:blink 2.4s ease-in-out infinite}
+/* Centre blinks while responding. */
 body.speaking .energy-ring,body.speaking .core-name{animation:blink .6s ease-in-out infinite}
 @keyframes blink{0%,100%{opacity:1;filter:brightness(1.4)}50%{opacity:.25;filter:brightness(.8)}}
 
@@ -61,3 +60,6 @@ body.speaking .energy-ring,body.speaking .core-name{animation:blink .6s ease-in-
 .cam-card.resizing{user-select:none}
 .model-choices{display:flex;flex-wrap:wrap;gap:8px}
 .model-choices button{font:inherit;color:inherit;background:transparent;border:1px solid currentColor;padding:6px 10px;cursor:pointer}
+/* While JARVIS talks, the core and logo follow the loudness of its voice. */
+body.voiced .energy-ring,body.voiced .core-name,body.voiced .brand-mark{animation:none;opacity:calc(.25 + var(--voice,0)*.75);filter:brightness(calc(.8 + var(--voice,0))) drop-shadow(0 0 calc(var(--voice,0)*18px) #58eaff)}
+.brand-mark{display:inline-block}

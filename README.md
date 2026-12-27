@@ -48,7 +48,7 @@ Built with Python, FastAPI, SQLite and plain HTML, CSS and JavaScript.
     .\.venv\Scripts\python -m pip install -r requirements-widget.txt
     .\.venv\Scripts\python widget.py shortcut
 
-Double-click **JARVIS** on the desktop. Click the floating logo to chat, drag it to move, right-click to quit. **Mic** records until you pause and reads the reply aloud. Approvals are clicked in the widget. The widget keeps its own conversation; camera and voice approval stay in the web page.
+Double-click **JARVIS** on the desktop. Click the floating logo to chat, drag it to move, right-click to quit. Click the small reactor in the chat to turn voice mode on or off: talk, hear the reply, and talk over it to interrupt. Approvals can be clicked or answered by voice. If the speakers interrupt JARVIS on their own, right-click the logo and lower **Interrupt sensitivity**. The widget keeps its own conversation; the camera stays in the web page.
 
 ## Closing Chrome tabs (optional)
 1. Run `.\.venv\Scripts\python setup_extension.py`.

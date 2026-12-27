@@ -1,2 +1,3 @@
 # Only needed for the desktop widget (widget.py).
 PySide6>=6.7
+sounddevice>=0.4.6

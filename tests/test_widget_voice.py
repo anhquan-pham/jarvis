@@ -1,0 +1,88 @@
+import os
+import struct
+import sys
+import types
+from unittest.mock import MagicMock
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+widget = pytest.importorskip("widget")  # needs requirements-widget.txt
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+app = QApplication.instance() or QApplication([])
+LOUD = struct.pack("<h", 12000) * 1600
+QUIET = bytes(3200)
+
+
+class MicError(Exception):
+    pass
+
+
+@pytest.fixture
+def panel(monkeypatch):
+    stream = MagicMock()
+    sd = types.SimpleNamespace(PortAudioError=MicError, RawInputStream=lambda **kw: stream)
+    monkeypatch.setitem(sys.modules, "sounddevice", sd)
+    monkeypatch.setattr(widget, "barge_level", lambda: 0.08)
+    p = widget.Panel(1, "t")
+    p.posted = []
+    p.post = lambda path, *a: p.posted.append(path) or MagicMock()
+    p.toggle_voice()
+    yield p
+    if p.audio:
+        p.stop_voice()
+
+
+def feed(p, chunk, times):
+    for _ in range(times):
+        p.heard_bytes.extend(chunk)
+        p.voice_tick()
+
+
+def test_sends_after_a_pause_and_not_on_silence(panel):
+    feed(panel, QUIET, 100)
+    assert panel.posted == [] and panel.phase == "listen"
+    feed(panel, LOUD, 5)
+    feed(panel, QUIET, widget.QUIET_TICKS)
+    assert panel.posted == ["/voice/transcribe"] and panel.phase == "wait"
+
+
+def test_talking_over_the_reply_stops_it(panel):
+    panel.phase = "speak"
+    feed(panel, QUIET, 5)
+    assert panel.phase == "speak"
+    feed(panel, LOUD, widget.BARGE_TICKS)
+    assert panel.phase == "settle"
+    feed(panel, QUIET, 7)
+    assert panel.phase == "listen"
+
+
+def test_noise_never_cancels_an_approval(panel):
+    panel.phase, panel.approval = "wait", "1"
+    feed(panel, LOUD, 20)
+    assert panel.approval == "1" and panel.phase == "wait"
+
+
+@pytest.mark.parametrize("said,expected", [("Yes.", (True,)), ("No", (False,)), ("I would not approve that", None)])
+def test_only_whole_phrases_approve(panel, said, expected):
+    panel.approval, decided = "1", []
+    panel.isVisible = lambda: True
+    panel.decide = lambda *a: decided.append(a)
+    panel.answer_approval(said)
+    assert decided == ([expected] if expected else [])
+
+
+def test_voice_off_closes_the_microphone(panel):
+    stream = panel.audio
+    panel.toggle_voice()
+    assert panel.audio is None and panel.phase == "off"
+    stream.close.assert_called_once()
+
+
+def test_logo_paints_in_every_state():
+    logo = widget.Logo()
+    for state in widget.SPEEDS:
+        logo.state, logo.level = state, 0.7
+        logo.tick()
+        assert not logo.grab().isNull()
