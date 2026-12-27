@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from datetime import date
@@ -14,7 +15,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, StrictBool
 
-from . import browser, gestures, hotkey, memory, screen, tabs, telemetry, tools, trust, voice, workspace
+from . import browser, gestures, hotkey, memory, screen, tabs, telemetry, tools, trust, voice, wake, workspace
 from .approvals import Approvals
 from .config import ROOT, Settings, load_settings
 from .llm import LLMError, LMStudio
@@ -66,6 +67,10 @@ class CameraRequest(BaseModel):
     on: StrictBool
 
 
+class WakeRequest(BaseModel):
+    on: StrictBool
+
+
 class SpeakRequest(BaseModel):
     text: str = Field(min_length=1, max_length=20000)
 
@@ -85,7 +90,8 @@ def sse(event: str, data: dict) -> str:
 def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
                approvals: Approvals | None = None,
                cloud: dict[str, LMStudio] | None = None,
-               camera: gestures.Camera | None = None) -> FastAPI:
+               camera: gestures.Camera | None = None,
+               listener: wake.Listener | None = None) -> FastAPI:
     settings = settings or load_settings()
     llm = llm or LMStudio(settings.lmstudio_url, settings.model)
     providers = {"local": llm, **(cloud or {
@@ -106,6 +112,8 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
     trust.configure(settings.data_dir / "jarvis.db")
     approvals = approvals or Approvals()
     camera = camera or gestures.Camera()
+    listener = listener or wake.Listener(settings.data_dir,
+                                         f"http://127.0.0.1:{settings.port}/#token={settings.token}")
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     install_security(app, settings.port, settings.token, settings.extension_token)
 
@@ -159,6 +167,45 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
     @app.on_event("shutdown")
     def stop_camera():
         camera.stop()
+
+    @app.on_event("startup")
+    async def start_wake_word():
+        if not listener.enabled:
+            return
+
+        def begin():
+            try:
+                listener.start()
+            except tools.ToolError as error:
+                print(f"[JARVIS] Wake word is OFF: {error}")
+
+        threading.Thread(target=begin, daemon=True).start()  # never delays startup
+
+    @app.on_event("shutdown")
+    def stop_wake_word():
+        listener.stop()  # keeps the on/off choice for next time
+
+    @app.get("/api/v1/wake")
+    async def wake_status():
+        return listener.status()
+
+    @app.post("/api/v1/wake")
+    async def wake_switch(request: WakeRequest):
+        try:
+            await asyncio.to_thread(listener.set, request.on)
+        except tools.ToolError as error:
+            return JSONResponse({"error": str(error)}, status_code=503)
+        return listener.status()
+
+    @app.get("/api/v1/wake/wait")
+    async def wake_wait():
+        # Held open so the page reacts at once without polling fast.
+        woke = await asyncio.to_thread(listener.wait, 5.0)
+        return {**listener.status(), "woke": woke}
+
+    @app.post("/api/v1/wake/claim")
+    async def wake_claim():
+        return {"ok": listener.claim()}
 
     @app.post("/api/v1/widget")
     async def open_widget():

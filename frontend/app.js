@@ -341,7 +341,13 @@ function listen(session){
   }
   recorder.onstop=()=>{
     clearInterval(session.timer);
-    if(!lastSound){showLive('');return listen(session)}
+    if(!lastSound){
+      showLive('');
+      // Voice started by "Hey Jarvis" switches itself off after two quiet turns.
+      if(session.wake&&++session.quietTurns>=2)return stopVoice('Voice off. Say "Hey Jarvis" to wake me.');
+      return listen(session);
+    }
+    session.quietTurns=0;
     // If the last preview already heard everything, use it instead of transcribing again.
     handleSpeech(session,audio(),covered>=lastSound+300?partial:null);
   };
@@ -448,6 +454,48 @@ async function toggleVoice(){
   if(voiceStarting)return;voiceStarting=true;
   try{await startVoice()}finally{voiceStarting=false}
 }
+// "Hey Jarvis": the backend hears it, and one open page starts voice mode.
+let wakeOn=false,wakeLoop=0;
+function wakeUi(){const b=$('wake-toggle');b.textContent=wakeOn?'WAKE ON':'WAKE OFF';b.setAttribute('aria-pressed',wakeOn);if(wakeOn&&!wakeLoop)waitForWake()}
+async function waitForWake(){
+  const id=wakeLoop=Date.now();
+  while(wakeLoop===id&&wakeOn){
+    try{
+      const r=await api('/wake/wait');if(!r.ok)throw new Error();
+      const s=await r.json();
+      if(wakeLoop!==id)break;
+      if(!s.on){
+        // Right after a restart the listener may still be loading, so only an error switches it off.
+        if(s.error){wakeOn=false;activity(s.error);wakeUi();break}
+        await new Promise(done=>setTimeout(done,1000));
+      }else if(s.woke&&(await (await api('/wake/claim',{method:'POST'})).json()).ok)await wakeUp();
+    }catch{await new Promise(done=>setTimeout(done,3000))}
+  }
+  if(wakeLoop===id)wakeLoop=0;
+}
+async function wakeUp(){
+  if(voice)return;
+  activity('Heard "Hey Jarvis"');
+  await toggleVoice();
+  const session=voice;if(!session)return;
+  session.wake=true;session.quietTurns=0;
+  // A page that was just opened may not be allowed to use sound until it is clicked.
+  await Promise.race([session.context.resume(),new Promise(done=>setTimeout(done,500))]);
+  if(voice===session&&session.context.state!=='running'){
+    addMessage('Click this page once so I can hear you.','assistant');
+    addEventListener('pointerdown',()=>{if(voice===session)session.context.resume()},{once:true});
+  }
+}
+$('wake-toggle').addEventListener('click',async()=>{
+  const button=$('wake-toggle'),on=!wakeOn;button.disabled=true;if(on)button.textContent='STARTING...';
+  try{
+    const r=await api('/wake',{method:'POST',body:JSON.stringify({on})}),data=await r.json();
+    if(r.ok){wakeOn=data.on;activity(wakeOn?'Wake word on. Say "Hey Jarvis".':'Wake word off')}
+    else{wakeOn=false;activity(data.error||'Wake word failed');openChat();addMessage(data.error||'Wake word failed','assistant')}
+  }catch{activity('Backend is not reachable.')}
+  button.disabled=false;wakeUi();
+});
+api('/wake').then(r=>r.json()).then(s=>{wakeOn=!!s.on;wakeUi()}).catch(()=>{});
 $('chat-toggle').addEventListener('click',()=>panel.classList.contains('open')?closeChat():openChat());
 document.querySelectorAll('.stop-btn').forEach(b=>b.addEventListener('click',interrupt));
 $('voice-btn').addEventListener('click',toggleVoice);$('chat-voice-btn').addEventListener('click',toggleVoice);
