@@ -1,10 +1,13 @@
 import asyncio
+import importlib.util
 import json
 import os
+import subprocess
 import sys
 import time
 import uuid
 from datetime import date
+from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, Request
@@ -13,7 +16,7 @@ from pydantic import BaseModel, Field, StrictBool
 
 from . import browser, gestures, hotkey, memory, tabs, telemetry, tools, trust, voice, workspace
 from .approvals import Approvals
-from .config import Settings, load_settings
+from .config import ROOT, Settings, load_settings
 from .llm import LLMError, LMStudio
 from .security import install_security
 from .store import Store
@@ -156,6 +159,22 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
     @app.on_event("shutdown")
     def stop_camera():
         camera.stop()
+
+    @app.post("/api/v1/widget")
+    async def open_widget():
+        if importlib.util.find_spec("PySide6") is None:
+            return JSONResponse({"error": "The widget is not installed. Run: pip install -r requirements-widget.txt"},
+                                status_code=503)
+        windowless = Path(sys.executable).with_name("pythonw.exe")
+        python = windowless if windowless.exists() else Path(sys.executable)
+        process = subprocess.Popen([str(python), str(ROOT / "widget.py")], cwd=ROOT)
+        await asyncio.sleep(1.5)
+        code = process.poll()
+        if code is None:
+            return {"message": "Widget opened."}
+        if code == 0:  # widget.py leaves at once when one is already running
+            return {"message": "The widget is already on screen."}
+        return JSONResponse({"error": "The widget could not start. Run widget.py to see why."}, status_code=503)
 
     @app.get("/api/v1/camera")
     async def camera_status():

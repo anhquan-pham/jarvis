@@ -63,3 +63,5 @@ body.speaking .energy-ring,body.speaking .core-name{animation:blink .6s ease-in-
 /* While JARVIS talks, the core and logo follow the loudness of its voice. */
 body.voiced .energy-ring,body.voiced .core-name,body.voiced .brand-mark{animation:none;opacity:calc(.25 + var(--voice,0)*.75);filter:brightness(calc(.8 + var(--voice,0))) drop-shadow(0 0 calc(var(--voice,0)*18px) #58eaff)}
 .brand-mark{display:inline-block}
+.widget-button{margin-top:10px}
+@media(max-width:760px){.right-rail .widget-button{grid-column:1/-1}}

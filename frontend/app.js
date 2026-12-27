@@ -459,6 +459,14 @@ new MutationObserver(()=>{
   const list=document.body.classList,rate=list.contains('thinking')?16:list.contains('listening')?4:1;
   document.getAnimations().filter(a=>/^rotate/.test(a.animationName)).forEach(a=>a.updatePlaybackRate(rate));
 }).observe(document.body,{attributeFilter:['class']});
+// Puts the floating widget on the desktop. This page stays open.
+$('widget-btn').addEventListener('click',async()=>{
+  const button=$('widget-btn');button.disabled=true;
+  if(voice)stopVoice('Voice moved to the widget'); // two open microphones would answer twice
+  try{const r=await api('/widget',{method:'POST'}),data=await r.json();activity(r.ok?data.message:data.error);if(!r.ok){openChat();addMessage(data.error,'assistant')}}
+  catch{activity('Backend is not reachable.')}
+  button.disabled=false;
+});
 // Real readings from the PC. Unknown values show as "--".
 function processRow(name,active){const row=[...document.querySelectorAll('.process')].find(r=>r.textContent.includes(name));if(!row)return;row.classList.toggle('muted',!active);row.querySelector('b').textContent=active?'ACTIVE':'STANDBY'}
 function meter(id,value){const strong=$(id);strong.firstChild.textContent=value??'--';strong.closest('.metric').querySelector('.meter i').style.width=(value??0)+'%'}
