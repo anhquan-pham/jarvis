@@ -8,7 +8,7 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import appcontrol, browser, deadlines, files, memory, screen, tabs, trust, volume, workspace
+from . import appcontrol, assignments, browser, deadlines, files, memory, screen, tabs, trust, volume, workspace
 from .errors import ToolError
 
 APPS_FILE = Path(__file__).resolve().parent.parent / "config" / "apps.json"
@@ -242,6 +242,9 @@ FILE_TOOLS = {
                      {"query": "Words to look for"}, None),
     "get_deadlines": (deadlines.get_deadlines, "List upcoming school deadlines.",
                       {"days": "How many days ahead, for example 7"}, []),
+    "mark_assignment": (assignments.mark_assignment, "Mark a school assignment as done when the user says they finished or submitted it, so it is no longer listed or reminded.",
+                        {"match": "Words from the assignment name, for example lab 2", "done": "yes, or no to put it back"}, ["match"]),
+    "test_reminder": (assignments.test_reminder, "Send a test assignment reminder to Discord. Only when the user asks for a test.", {}, None),
     "list_files": (workspace.list_files, "List a folder.", {"path": "Folder path, or . for the first allowed folder"}, []),
     "read_file": (workspace.read_file, "Read a text file.", {"path": PATH}, None),
     "edit_file": (workspace.edit_file, "Change part of a file. The user must approve.",
@@ -255,7 +258,7 @@ FILE_TOOLS = {
 SCHEMAS = [_schema(n, d, {a: h}) for n, (_, a, d, h) in TOOLS.items()]
 SCHEMAS += [_schema(n, d, f, r) for n, (_, d, f, r) in FILE_TOOLS.items()]
 NETWORK = ("open_url", "web_search", "open_app")
-PRIVATE = ("see_screen", "search_chats", "list_memory", "find_files", "list_tabs", "read_page", "list_files", "read_file", "run_command", "get_deadlines",
+PRIVATE = ("see_screen", "search_chats", "list_memory", "find_files", "list_tabs", "read_page", "list_files", "read_file", "run_command", "get_deadlines", "mark_assignment",
            "browser_open", "browser_read", "browser_click", "browser_type",
            "app_read", "app_click", "app_type")
 
@@ -297,6 +300,8 @@ def run(name: str, arguments: str, after_search: bool, after_private: bool = Fal
                        "commands in the same message. The user can ask again.")
     if name in ("remember", "forget") and (after_search or after_private):
         return False, "Blocked: notes cannot change after reading web or file content in the same message."
+    if name in ("mark_assignment", "test_reminder") and after_search:
+        return False, "Blocked: assignments and reminders cannot change after reading web results."
     if name == "trust" and (after_search or after_private):
         return False, ("Blocked: sites and apps cannot be allowed after reading web, file or app content "
                        "in the same message. The user can ask again.")

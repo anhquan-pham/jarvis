@@ -15,4 +15,4 @@ if __name__ == "__main__":
         print(f"  http://127.0.0.1:{settings.port}/#token={settings.token}\n")
     # The extension, the page and the widget ask every few seconds, so leave those lines out of the log.
     logging.getLogger("uvicorn.access").addFilter(lambda record: not any(path in record.getMessage() for path in ("/ext/poll", "/wake/wait")))
-    uvicorn.run(create_app(settings), host="127.0.0.1", port=settings.port)
+    uvicorn.run(create_app(settings, reminders=True), host="127.0.0.1", port=settings.port)

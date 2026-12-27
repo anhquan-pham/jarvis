@@ -15,7 +15,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, StrictBool
 
-from . import browser, gestures, hotkey, memory, screen, tabs, telemetry, tools, trust, voice, wake, workspace
+from . import assignments, browser, gestures, hotkey, memory, screen, tabs, telemetry, tools, trust, voice, wake, workspace
 from .approvals import Approvals
 from .config import ROOT, Settings, load_settings
 from .llm import LLMError, LMStudio
@@ -91,7 +91,8 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
                approvals: Approvals | None = None,
                cloud: dict[str, LMStudio] | None = None,
                camera: gestures.Camera | None = None,
-               listener: wake.Listener | None = None) -> FastAPI:
+               listener: wake.Listener | None = None,
+               reminders: bool = False) -> FastAPI:
     settings = settings or load_settings()
     llm = llm or LMStudio(settings.lmstudio_url, settings.model)
     providers = {"local": llm, **(cloud or {
@@ -109,6 +110,7 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
 
     store = Store(settings.data_dir / "jarvis.db")
     memory.configure(settings.data_dir / "jarvis.db")
+    assignments.configure(settings.data_dir / "jarvis.db")
     trust.configure(settings.data_dir / "jarvis.db")
     approvals = approvals or Approvals()
     camera = camera or gestures.Camera()
@@ -167,6 +169,11 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
     @app.on_event("shutdown")
     def stop_camera():
         camera.stop()
+
+    if reminders:  # only the real app (run.py), so tests never message anyone
+        watcher = assignments.Watcher()
+        app.on_event("startup")(watcher.start)
+        app.on_event("shutdown")(watcher.stop)
 
     @app.on_event("startup")
     async def start_wake_word():

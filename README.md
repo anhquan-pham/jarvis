@@ -31,6 +31,7 @@ Built with Python, FastAPI, SQLite and plain HTML, CSS and JavaScript.
 | Close an app | "close Discord", then approve |
 | Approve | Press Enter, click, or in voice mode say "approve" or "reject" |
 | Ask about your screen | "What's on my screen?" or "Explain this error". Takes one screenshot of the main screen. Needs a vision model, or Gemini |
+| Assignment alerts | With `D2L_CALENDAR_URL` set, JARVIS tracks your deadlines and messages you on Discord through Hermes about 6 hours before one is due. Say "I finished lab 2" to drop it, or "send a test reminder" to check Hermes. The PC and backend must be on |
 | Wake word | Click **WAKE OFF** once to turn it on, then say "Hey Jarvis". Voice mode starts, and JARVIS opens in the browser if the page is closed. Turns off again after about 16 quiet seconds. Sound is checked on this PC only. The backend must be running. The desktop widget answers instead when it is open |
 | Stop voice mode | Say "stop" or "stop listening". While JARVIS is talking, the first "stop" may only cut it off; say it again |
 | Camera and widget by voice | "Turn on my camera", "turn off the camera", "open the widget" (web page only) |

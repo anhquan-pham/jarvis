@@ -47,15 +47,11 @@ def parse(feed: str) -> list[tuple[datetime, str, str]]:
     return sorted(events)
 
 
-def get_deadlines(days: str = "7") -> str:
+def fetch() -> list[tuple[datetime, str, str]]:
     url = os.getenv("D2L_CALENDAR_URL", "").strip()
     if not url:
         raise ToolError("The calendar is not set up. Add D2L_CALENDAR_URL to the .env file.")
     url = re.sub(r"^webcal://", "https://", url)
-    try:
-        span = min(max(int(days), 1), 120)
-    except ValueError:
-        span = 7
     try:
         response = httpx.get(url, timeout=15, follow_redirects=True)
         response.raise_for_status()
@@ -65,10 +61,21 @@ def get_deadlines(days: str = "7") -> str:
         raise ToolError("The calendar could not be downloaded. Check D2L_CALENDAR_URL.") from None
     if "BEGIN:VCALENDAR" not in feed:
         raise ToolError("That address did not return a calendar.")
+    return parse(feed)
+
+
+def get_deadlines(days: str = "7") -> str:
+    from . import assignments  # it reads the feed through this module
+
+    try:
+        span = min(max(int(days), 1), 120)
+    except ValueError:
+        span = 7
+    events = assignments.unfinished(fetch())
     now = datetime.now().astimezone()
     upcoming = [
         {"due": when.strftime("%A %b %d, %I:%M %p"), "title": title, "course": course}
-        for when, title, course in parse(feed)
+        for when, title, course in events
         if now <= when <= now + timedelta(days=span)
     ]
     if not upcoming:
