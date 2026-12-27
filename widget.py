@@ -10,6 +10,7 @@ import io
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -49,12 +50,31 @@ QPushButton:disabled { color:#4c8ca3; }
 QUIET_TICKS, MAX_TICKS, PREROLL_TICKS = 13, 300, 5
 # Talking over JARVIS stops it: this many loud ticks out of the last few.
 BARGE_TICKS, BARGE_WINDOW = 3, 8
+# Voice started by "Hey Jarvis" switches itself off after this much quiet.
+WAKE_QUIET_TICKS = 160
 # The speakers reach the microphone too. A higher level is harder to set off by accident.
 BARGE_LEVELS = {"Low (noisy speakers)": 0.15, "Medium": 0.08, "High (quiet speakers)": 0.04}
 APPROVE_WORDS = {"approve", "approved", "i approve", "approve it", "yes", "yes please", "yeah", "yep"}
 REJECT_WORDS = {"reject", "rejected", "cancel", "no", "no thanks", "nope"}
 TASK_WORDS = {"approve task", "approve the task", "approve for this task", "approve all",
               "yes for this task", "allow this task"}
+
+
+def plain(text: str) -> str:
+    return " ".join(re.sub("[^a-z ]", " ", text.lower()).split())
+
+
+def is_stop(text: str) -> bool:
+    return bool(re.fullmatch(r"(?:(?:hey )?jarvis )?stop(?: listening| talking| voice| voice mode)?(?: jarvis| please)?",
+                             plain(text)))
+
+
+def camera_command(text: str) -> bool | None:
+    """True or False for "turn on the camera" and "turn off the camera", otherwise None."""
+    found = re.fullmatch(r"(?:please |hey |jarvis |can you |could you )*"
+                         r"(turn on|turn off|switch on|switch off|open|close|start|stop|enable|disable|activate|deactivate)"
+                         r"(?: the| my| your)? (?:camera|webcam)(?: please)?", plain(text))
+    return found[1] in ("turn on", "switch on", "open", "start", "enable", "activate") if found else None
 
 
 def parse_events(buffer: bytes) -> tuple[list[tuple[str, dict]], bytes]:
@@ -224,6 +244,7 @@ class Panel(QWidget):
 
     state = Signal(str)
     level = Signal(float)
+    woken = Signal()
 
     def __init__(self, port: int, token: str):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
@@ -238,6 +259,7 @@ class Panel(QWidget):
         self.phase, self.turn, self.fetching, self.floor = "off", 0, False, 1.0
         self.heard_bytes, self.utterance, self.recent = bytearray(), bytearray(), []
         self.heard, self.quiet, self.loud = False, 0, 0
+        self.wake_started, self.idle = False, 0
         self.buffer, self.reply_text, self.spoken_turn, self.log_before = b"", "", False, ""
 
         frame = QFrame(objectName="panel")
@@ -336,6 +358,9 @@ class Panel(QWidget):
             self.status.setText("THINKING")
         self.input.clear()
         self.note("YOU: " + text)
+        camera = camera_command(text)
+        if camera is not None:
+            return self.switch_camera(camera, spoken)
         self.log_before, self.buffer, self.reply_text = self.log.toPlainText(), b"", ""
         self.spoken_turn, self.completed = spoken, False
         body = {"message": text, "provider": self.provider.currentText()}
@@ -345,6 +370,68 @@ class Panel(QWidget):
         reply.readyRead.connect(lambda: self.read(reply))
         reply.finished.connect(lambda: self.finished(reply))
         self.state.emit("busy")
+
+    def switch_camera(self, on: bool, spoken: bool):
+        turn = self.turn
+        reply = self.post("/camera", {"on": on})
+
+        def done():
+            reply.deleteLater()
+            try:
+                data = json.loads(bytes(reply.readAll()))
+            except ValueError:
+                data = {}
+            if reply.error() != QNetworkReply.NoError:
+                said = data.get("error") or "The camera could not be switched."
+            else:
+                said = "Camera on. Gesture control is active." if on else "Camera off."
+            self.note("J.A.R.V.I.S: " + said)
+            self.state.emit("idle")
+            if turn == self.turn and self.audio:
+                self.speak(said) if spoken else self.listen()
+
+        reply.finished.connect(done)
+
+    # ---- wake word ----
+    def watch_wake(self):
+        """Wait for "Hey Jarvis". The backend does the listening; the web page's button switches it."""
+        request = QNetworkRequest(QUrl(self.base + "/wake/wait"))
+        request.setRawHeader(b"X-Jarvis-Token", self.token.encode())
+        reply = self.net.get(request)
+
+        def done():
+            reply.deleteLater()
+            try:
+                data = json.loads(bytes(reply.readAll()))
+            except ValueError:
+                data = {}
+            if data.get("woke"):
+                # A moment for a web page already in voice mode to take it first.
+                QTimer.singleShot(0 if self.audio else 400, self.claim_wake)
+            QTimer.singleShot(1500 if data.get("on") else 3000, self.watch_wake)
+
+        reply.finished.connect(done)
+
+    def claim_wake(self):
+        reply = self.post("/wake/claim", {})
+
+        def done():
+            reply.deleteLater()
+            try:
+                mine = json.loads(bytes(reply.readAll())).get("ok")
+            except ValueError:
+                mine = False
+            if mine:
+                self.wake_up()
+
+        reply.finished.connect(done)
+
+    def wake_up(self):
+        if self.audio:
+            return
+        self.woken.emit()
+        self.toggle_voice()
+        self.wake_started = bool(self.audio)
 
     def read(self, reply):
         if reply is not self.stream or reply.attribute(QNetworkRequest.HttpStatusCodeAttribute) != 200:
@@ -472,6 +559,7 @@ class Panel(QWidget):
     def stop_voice(self):
         self.recording.stop()
         audio, self.audio = self.audio, None
+        self.wake_started = False
         self.phase = "off"
         audio.stop()
         audio.close()
@@ -483,6 +571,7 @@ class Panel(QWidget):
         self.phase = "listen"
         self.utterance, self.recent = bytearray(), []
         self.heard, self.quiet, self.loud, self.floor = False, 0, 0, 1.0
+        self.idle = 0
         self.status.setText("LISTENING")
         self.state.emit("listening")
 
@@ -494,6 +583,11 @@ class Panel(QWidget):
         if self.phase in ("listen", "approval"):
             if not self.player.playbackState() == QMediaPlayer.PlayingState:
                 self.hear(chunk, level)
+                if self.wake_started and self.phase == "listen" and not self.heard:
+                    self.idle += 1
+                    if self.idle >= WAKE_QUIET_TICKS:
+                        self.stop_voice()
+                        self.note('Voice off. Say "Hey Jarvis" to wake me.')
         elif self.phase == "settle":
             # After an interruption, wait until you stop talking so those words are not sent.
             self.quiet = 0 if level > 0.02 else self.quiet + 1
@@ -541,6 +635,9 @@ class Panel(QWidget):
                 data = {"error": "Transcription failed."}
             if turn != self.turn or not self.audio:
                 return
+            if is_stop(data.get("text") or ""):
+                self.note("YOU: " + data["text"])
+                return self.stop_voice()
             if approving:
                 return self.answer_approval(data.get("text") or "")
             if data.get("text"):
@@ -718,6 +815,8 @@ def main():
     logo.moved.connect(lambda: place(logo, panel) if panel.isVisible() else None)
     panel.state.connect(set_state)
     panel.level.connect(lambda level: setattr(logo, "level", level))
+    panel.woken.connect(lambda: None if panel.isVisible() else toggle())
+    panel.watch_wake()
     screen = app.primaryScreen().availableGeometry()
     logo.move(screen.right() - 110, screen.bottom() - 110)
     logo.show()

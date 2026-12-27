@@ -148,7 +148,7 @@ function showView(show){if(!cameraOn)return 'The camera is off.';viewShown=show;
 // "turn on the camera", "close camera", "show the camera view", "hide the camera"
 function cameraCommand(text){
   const said=text.toLowerCase().replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim();
-  const m=said.match(/^(?:please |hey |jarvis )*(turn on|turn off|switch on|switch off|open|close|start|stop|enable|disable|activate|deactivate|show|display|hide)(?: the| my| your)? (camera|webcam)(?: view| feed| window)?(?: please)?$/);
+  const m=said.match(/^(?:please |hey |jarvis |can you |could you )*(turn on|turn off|switch on|switch off|open|close|start|stop|enable|disable|activate|deactivate|show|display|hide)(?: the| my| your)? (camera|webcam)(?: view| feed| window)?(?: please)?$/);
   if(!m)return null;
   const verb=m[1];
   if(/^(show|display)$/.test(verb))return ()=>showView(true);
@@ -194,8 +194,19 @@ function modelCommand(text){
   if(!m)return null;
   return /^(local|qwen|lm studio)$/.test(m[1])?'local':/^(gemini|germany|jiminy|google)$/.test(m[1])?'gemini':'groq';
 }
+// "open the widget", "show my widget"
+function widgetCommand(text){
+  const said=text.toLowerCase().replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim();
+  return /^(?:please |hey |jarvis |can you |could you )*(open|show|start|launch)(?: the| my| your)? widget(?: please)?$/.test(said);
+}
+// Said on its own, "stop" or "stop listening" turns voice mode off.
+function stopCommand(text){
+  const said=text.toLowerCase().replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim();
+  return /^(?:(?:hey )?jarvis )?stop(?: listening| talking| voice| voice mode)?(?: jarvis| please)?$/.test(said);
+}
 async function reply_to(text){
   if(!voice)openChat();
+  if(widgetCommand(text)){addMessage(text,'user');const note=await openWidget();addMessage(note,'assistant');return note}
   const cam=cameraCommand(text);
   if(cam){addMessage(text,'user');const note=await cam();addMessage(note,'assistant');return note}
   if(modelsCommand(text)){addMessage(text,'user');return modelMenu()}
@@ -413,6 +424,7 @@ async function voiceApproval(session,id){
       if(!waiting()||!panel.classList.contains('open'))continue;
       if(said)activity('Heard: '+said.slice(0,40));
       const press=action=>card.querySelector('.approval-actions [data-action="'+action+'"]');
+      if(stopCommand(said))return stopVoice('Voice off');
       if(TASK_WORDS.includes(said)&&press('task')){activity('Approved for this task by voice');press('task').click();break}
       if(APPROVE_WORDS.includes(said)){activity('Approved by voice');press('approve').click();break}
       if(REJECT_WORDS.includes(said)){activity('Rejected by voice');press('reject').click();break}
@@ -429,6 +441,7 @@ async function handleSpeech(session,audio,heard){
     const text=(await heard)??await transcribeAudio(audio);
     showLive('');
     if(voice!==session)return;
+    if(stopCommand(text))return stopVoice('Voice off');
     if(text){
       voiceState('THINKING','PROCESSING','thinking');session.interrupted=false;session.bargedIn=false;watchForSpeech(session);
       const reply=await send(text);
@@ -468,7 +481,11 @@ async function waitForWake(){
         // Right after a restart the listener may still be loading, so only an error switches it off.
         if(s.error){wakeOn=false;activity(s.error);wakeUi();break}
         await new Promise(done=>setTimeout(done,1000));
-      }else if(s.woke&&(await (await api('/wake/claim',{method:'POST'})).json()).ok)await wakeUp();
+      }else if(s.woke){
+        if(!voice)await new Promise(done=>setTimeout(done,900));
+        if((await (await api('/wake/claim',{method:'POST'})).json()).ok)await wakeUp();
+        else await new Promise(done=>setTimeout(done,500));
+      }
     }catch{await new Promise(done=>setTimeout(done,3000))}
   }
   if(wakeLoop===id)wakeLoop=0;
@@ -508,12 +525,18 @@ new MutationObserver(()=>{
   document.getAnimations().filter(a=>/^rotate/.test(a.animationName)).forEach(a=>a.updatePlaybackRate(rate));
 }).observe(document.body,{attributeFilter:['class']});
 // Puts the floating widget on the desktop. This page stays open.
-$('widget-btn').addEventListener('click',async()=>{
+async function openWidget(){
   const button=$('widget-btn');button.disabled=true;
   if(voice)stopVoice('Voice moved to the widget'); // two open microphones would answer twice
-  try{const r=await api('/widget',{method:'POST'}),data=await r.json();activity(r.ok?data.message:data.error);if(!r.ok){openChat();addMessage(data.error,'assistant')}}
-  catch{activity('Backend is not reachable.')}
-  button.disabled=false;
+  try{
+    const r=await api('/widget',{method:'POST'}),data=await r.json();const note=r.ok?data.message:data.error;
+    activity(note);return note;
+  }catch{activity('Backend is not reachable.');return 'Backend is not reachable.'}
+  finally{button.disabled=false}
+}
+$('widget-btn').addEventListener('click',async()=>{
+  const note=await openWidget();
+  if(!/^(Widget opened|The widget is already)/.test(note)){openChat();addMessage(note,'assistant')}
 });
 // Real readings from the PC. Unknown values show as "--".
 function processRow(name,active){const row=[...document.querySelectorAll('.process')].find(r=>r.textContent.includes(name));if(!row)return;row.classList.toggle('muted',!active);row.querySelector('b').textContent=active?'ACTIVE':'STANDBY'}

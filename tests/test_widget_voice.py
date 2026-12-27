@@ -86,3 +86,14 @@ def test_logo_paints_in_every_state():
         logo.state, logo.level = state, 0.7
         logo.tick()
         assert not logo.grab().isNull()
+
+
+def test_wake_started_voice_switches_off_when_quiet(panel):
+    panel.wake_started = True
+    feed(panel, QUIET, widget.WAKE_QUIET_TICKS)
+    assert panel.audio is None and panel.phase == "off"
+
+
+def test_normal_voice_stays_on_when_quiet(panel):
+    feed(panel, QUIET, widget.WAKE_QUIET_TICKS)
+    assert panel.phase == "listen"
