@@ -1,7 +1,6 @@
 from types import SimpleNamespace
 
 from backend.gestures import gesture_name
-from test_volume import claw
 
 
 def hand(*up):
@@ -18,5 +17,5 @@ def test_names():
     assert gesture_name([hand(8)]) == "Point: Move Cursor"
     assert gesture_name([hand(8, 12)]) == "Two Fingers: Scroll"
     assert gesture_name([hand(), hand()]) == "Two Hands: Clap"
-    assert gesture_name([hand(8, 12, 16)]) == "No gesture"
-    assert gesture_name([claw()]) == "Claw: Volume"
+    assert gesture_name([hand(8, 12, 16)]) == "Three Fingers: Volume"
+    assert gesture_name([hand(8, 16)]) == "No gesture"

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .config import ROOT
 from .errors import ToolError
-from .volume import ClawKnob, is_claw, press_steps
+from .volume import FingerSlider, press_steps
 
 MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
              "hand_landmarker/float16/1/hand_landmarker.task")
@@ -34,6 +34,8 @@ def ensure_model(path: Path = MODEL_PATH) -> Path:
     return path
 
 ALT_F4_HOLD = 2.0  # seconds; longer than the other gestures so it is never an accident
+CLOSE_TAB_HOLD = 1.0  # seconds
+CLOSE_TAB_GRACE = 0.3  # a lost detection this short does not count as letting go
 TIPS = {4: "Thumb", 8: "Index", 12: "Middle", 16: "Ring", 20: "Pinky"}
 
 
@@ -47,6 +49,21 @@ def _thumb_out(lms):
 
 def all_five_up(lms) -> bool:
     return _thumb_out(lms) and all(_up(lms, t, p) for t, p in ((8, 6), (12, 10), (16, 14), (20, 18)))
+
+
+def two_down(lms) -> bool:
+    """Index and middle fingers pointing down, ring and pinky curled."""
+    def reach(i):
+        return math.hypot((lms[i].x - lms[0].x) * 4 / 3, lms[i].y - lms[0].y)
+
+    pointing = all(lms[tip].y - lms[mcp].y > abs(lms[tip].x - lms[mcp].x) * 4 / 3
+                   and reach(tip) > reach(tip - 2) for tip, mcp in ((8, 5), (12, 9)))
+    return pointing and all(reach(tip) < reach(tip - 2) for tip in (16, 20))
+
+
+def three_up(lms) -> bool:
+    """Index, middle and ring raised, pinky down. The thumb does not matter."""
+    return all(_up(lms, t, p) for t, p in ((8, 6), (12, 10), (16, 14))) and not _up(lms, 20, 18)
 
 
 CLAP_APART = 2.0  # hand lengths between the palms before the hands count as apart
@@ -95,11 +112,13 @@ def gesture_name(hands) -> str:
     """The gesture being held up now, for the camera preview. Same order as GestureEngine.update."""
     if not hands:
         return "No hand"
-    if len(hands) == 1 and is_claw(hands[0]):
-        return "Claw: Volume"
     if len(hands) == 2:
         return "10 Fingers: Alt + F4" if all(all_five_up(h) for h in hands) else "Two Hands: Clap"
     lms = hands[0]
+    if len(hands) == 1 and two_down(lms):
+        return "Two Fingers Down: Close Tab"
+    if len(hands) == 1 and three_up(lms):
+        return "Three Fingers: Volume"
     index, middle, ring, pinky = (_up(lms, t, p) for t, p in ((8, 6), (12, 10), (16, 14), (20, 18)))
     thumb = _thumb_out(lms)
     if index and not (middle or ring or pinky):
@@ -125,7 +144,9 @@ class GestureEngine:
         self.active = None
         self.started = 0.0
         self.last_action = float("-inf")
-        self.knob = ClawKnob()
+        self.slider = FingerSlider()
+        self.tab_closed = False  # one close per gesture: let go before the next
+        self.down_seen = float("-inf")
         self.apart_at = float("-inf")  # when the two hands were last apart
 
     def _hold(self, name, now, hold=0.7, cooldown=1.5) -> bool:
@@ -140,12 +161,26 @@ class GestureEngine:
     def update(self, hands: list, now: float | None = None) -> str | None:
         """hands: a list of landmark lists (one per hand). Returns text to show, if an action ran."""
         now = time.time() if now is None else now
-        claw, steps = self.knob.update(hands, now)
-        if claw:  # no other gesture while the claw is in use
+        down = len(hands) == 1 and two_down(hands[0])
+        if down:
+            self.down_seen = now
+        elif now - self.down_seen > CLOSE_TAB_GRACE:
+            self.tab_closed = False
+        three = len(hands) == 1 and three_up(hands[0])
+        sliding, moved = self.slider.update(hands[0][9].y if three else None, now)
+        if down:
+            self.prev_y = None
+            self.slider.reset()
+            if not self.tab_closed and self._hold("close_tab", now, hold=CLOSE_TAB_HOLD):
+                self.tab_closed = True
+                self.actions.hotkey("ctrl", "w")
+                return "Two Fingers Down: Close Tab"
+            return None
+        if sliding and len(hands) < 2:  # no other gesture while adjusting volume
             self.prev_y = self.active = None
-            if steps:
-                press_steps(steps)
-                return f"Volume {'+' if steps > 0 else '-'}{abs(steps) * 2}%"
+            if moved:
+                press_steps(moved)
+                return f"Volume {'+' if moved > 0 else '-'}{abs(moved) * 2}%"
             return None
         if not hands:
             self.prev_y = None
