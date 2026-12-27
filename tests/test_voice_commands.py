@@ -20,3 +20,13 @@ def test_camera_phrases():
     assert widget.camera_command("Turn on my camera.") is True
     assert widget.camera_command("can you close the camera please") is False
     assert widget.camera_command("why is my camera blurry") is None
+
+
+@pytest.mark.parametrize("said", ["Open the web interface.", "can you open my dashboard", "show the JARVIS web page"])
+def test_web_interface_phrases(said):
+    assert widget.web_command(said)
+
+
+@pytest.mark.parametrize("said", ["open the widget", "open youtube", "how do I open a web page in Python"])
+def test_other_requests_are_not_the_web_interface(said):
+    assert not widget.web_command(said)

@@ -97,3 +97,10 @@ def test_wake_started_voice_switches_off_when_quiet(panel):
 def test_normal_voice_stays_on_when_quiet(panel):
     feed(panel, QUIET, widget.WAKE_QUIET_TICKS)
     assert panel.phase == "listen"
+
+
+def test_asking_for_the_web_interface_opens_it_without_the_model(panel, monkeypatch):
+    opened = []
+    monkeypatch.setattr(widget, "open_web", lambda: opened.append(True) or True)
+    panel.send("open the web interface")
+    assert opened and "/chat" not in panel.posted and "Opening" in panel.log.toPlainText()

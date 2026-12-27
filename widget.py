@@ -77,6 +77,20 @@ def camera_command(text: str) -> bool | None:
     return found[1] in ("turn on", "switch on", "open", "start", "enable", "activate") if found else None
 
 
+def web_command(text: str) -> bool:
+    """"open the web interface" and close variations."""
+    return bool(re.fullmatch(r"(?:please |hey |jarvis |can you |could you )*(?:open|show|launch|start)"
+                             r"(?: up)?(?: the| my| your)?(?: jarvis)? (?:web ?(?:interface|page|app|ui)|interface|dashboard)"
+                             r"(?: please)?", plain(text)))
+
+
+def open_web() -> bool:
+    import webbrowser
+
+    s = load_settings()
+    return webbrowser.open(f"http://127.0.0.1:{s.port}/#token={s.token}")
+
+
 def parse_events(buffer: bytes) -> tuple[list[tuple[str, dict]], bytes]:
     """Split the server's event stream into (name, data) pairs and the unfinished rest."""
     *blocks, rest = buffer.split(b"\n\n")
@@ -227,10 +241,7 @@ class Logo(Reactor):
         leave = menu.addAction("Quit widget")
         chosen = menu.exec(e.globalPos())
         if chosen == web:
-            import webbrowser
-
-            s = load_settings()
-            webbrowser.open(f"http://127.0.0.1:{s.port}/#token={s.token}")
+            open_web()
         elif chosen == leave:
             QApplication.quit()
 
@@ -361,6 +372,9 @@ class Panel(QWidget):
         camera = camera_command(text)
         if camera is not None:
             return self.switch_camera(camera, spoken)
+        if web_command(text):
+            said = "Opening the web interface." if open_web() else "No web browser could be opened."
+            return self.answer(said, spoken)
         self.log_before, self.buffer, self.reply_text = self.log.toPlainText(), b"", ""
         self.spoken_turn, self.completed = spoken, False
         body = {"message": text, "provider": self.provider.currentText()}
@@ -385,12 +399,17 @@ class Panel(QWidget):
                 said = data.get("error") or "The camera could not be switched."
             else:
                 said = "Camera on. Gesture control is active." if on else "Camera off."
-            self.note("J.A.R.V.I.S: " + said)
-            self.state.emit("idle")
-            if turn == self.turn and self.audio:
-                self.speak(said) if spoken else self.listen()
+            if turn == self.turn:
+                self.answer(said, spoken)
 
         reply.finished.connect(done)
+
+    def answer(self, said: str, spoken: bool):
+        """A reply the widget gives itself, without the model."""
+        self.note("J.A.R.V.I.S: " + said)
+        self.state.emit("idle")
+        if self.audio:
+            self.speak(said) if spoken else self.listen()
 
     # ---- wake word ----
     def watch_wake(self):
