@@ -13,4 +13,5 @@ av==16.1.0
 opencv-contrib-python
 mediapipe==0.10.33
 pyautogui
+pillow
 pywinauto==0.6.9; sys_platform == "win32"

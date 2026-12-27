@@ -30,6 +30,7 @@ Built with Python, FastAPI, SQLite and plain HTML, CSS and JavaScript.
 | Interrupt by voice | Talk over the reply, then give your command. Headphones work best. If JARVIS interrupts itself, raise `BARGE_LEVEL` in `frontend/app.js` |
 | Close an app | "close Discord", then approve |
 | Approve | Press Enter, click, or in voice mode say "approve" or "reject" |
+| Ask about your screen | "What's on my screen?" or "Explain this error". Takes one screenshot of the main screen. Needs a vision model, or Gemini |
 | Add an app | Edit `config/apps.json` |
 | Stop a reply | In voice mode, just talk. Or click ■, press Esc, or send a new message |
 | Show or hide chat | Tab on the right edge, or Ctrl+K |

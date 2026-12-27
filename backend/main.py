@@ -14,7 +14,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, StrictBool
 
-from . import browser, gestures, hotkey, memory, tabs, telemetry, tools, trust, voice, workspace
+from . import browser, gestures, hotkey, memory, screen, tabs, telemetry, tools, trust, voice, workspace
 from .approvals import Approvals
 from .config import ROOT, Settings, load_settings
 from .llm import LLMError, LMStudio
@@ -251,6 +251,7 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
         async def events():
             yield sse("message.started", {"conversation_id": conversation_id})
             reply = []
+            messages = []
             try:
                 try:
                     model = await pick_model(request.provider, request.model)
@@ -271,7 +272,7 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
                         *store.history(history_key),
                         {"role": "user", "content": request.message},
                     ]
-                    searched = private = False
+                    searched = private = looked = False
                     started_at = halts["count"]
                     allowed = tools.allowed_tools(request.message, browser.is_open())
                     schemas = [s for s in tools.SCHEMAS if s["function"]["name"] in allowed]
@@ -297,6 +298,7 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
                             {"role": "assistant", "content": "".join(text_now), "tool_calls": calls}
                         )
                         declined = None  # set when the user does not approve an action
+                        shots = []  # screenshots to show the model after the tool results
                         for call in calls[:5]:
                             if halts["count"] != started_at:
                                 raise LLMError("Stopped by the kill switch.")
@@ -305,13 +307,16 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
                             if name not in allowed and (name in tools.TOOLS or name in tools.FILE_TOOLS):
                                 outcome = (False, "That tool is not available for this message. "
                                                   "Use another one.")
+                            elif name == "see_screen" and request.provider == "groq":
+                                outcome = (False, "The Groq model cannot see pictures. "
+                                                  "Tell the user to switch to local or Gemini.")
                             else:
                                 outcome = await asyncio.to_thread(tools.run, name, arguments, searched, private)
                             if isinstance(outcome, workspace.Pending):
                                 # Clicks and typing run without asking. Risky or private ones (no
                                 # target) still ask, as does anything after reading web search results.
                                 can_allow = bool(outcome.target) and not outcome.risky
-                                if can_allow and not searched:
+                                if can_allow and not searched and not looked:
                                     yield sse("action.auto", {"title": outcome.title, "detail": outcome.detail})
                                     outcome = await asyncio.to_thread(tools.approve, outcome)
                                 else:
@@ -345,6 +350,9 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
                                 if decision != "approved":
                                     result = "The user did not allow this result to be sent. Do not retry."
                             private = private or name in tools.PRIVATE
+                            if isinstance(result, screen.Shot):  # not set if sending was refused
+                                shots.append(result)
+                                looked = True  # text on screen is untrusted, so clicks ask again
                             store.log_tool(conversation_id, name, arguments, ok, result)
                             yield sse("tool.completed", {"tool": name, "ok": ok})
                             messages.append(
@@ -364,10 +372,14 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
                         for call in calls[5:]:
                             messages.append({"role": "tool", "tool_call_id": call["id"],
                                              "content": "Skipped: too many actions at once."})
+                        messages.extend(screen.message(shot) for shot in shots)
                     if not reply:
                         raise LLMError("The model returned an empty reply.")
                 except LLMError as error:
-                    yield sse("system.error", {"message": str(error)})
+                    text = str(error)
+                    if any(isinstance(m.get("content"), list) for m in messages):
+                        text += " The model may not read pictures: load a vision model, or use Gemini."
+                    yield sse("system.error", {"message": text})
                     return
                 # Errors are not saved, so failures do not pollute history.
                 remember("".join(reply))

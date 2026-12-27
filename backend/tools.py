@@ -8,7 +8,7 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import appcontrol, browser, deadlines, files, memory, tabs, trust, volume, workspace
+from . import appcontrol, browser, deadlines, files, memory, screen, tabs, trust, volume, workspace
 from .errors import ToolError
 
 APPS_FILE = Path(__file__).resolve().parent.parent / "config" / "apps.json"
@@ -203,6 +203,7 @@ PATH = "File path, full or relative to the first allowed folder"
 FILE_TOOLS = {
     "volume": (volume.control, "Change this PC's volume. Use for louder, quieter, mute, unmute or a set level.",
                {"action": "up, down, set or mute", "amount": "Percent from 0 to 100; leave empty for 10"}, ["action"]),
+    "see_screen": (screen.see_screen, "Take one screenshot to see what is on the user's screen now. Use when they ask about their screen.", {}, None),
     "open_path": (files.open_path, "Open a file or folder on this PC in its normal app.",
                   {"path": "Full path, or for example Downloads/report.pdf"}, None),
     "find_files": (files.find_files, "Find files and folders by name on any drive, when the full path is unknown. Several words are fine, for example 'report 2024'.",
@@ -254,18 +255,23 @@ FILE_TOOLS = {
 SCHEMAS = [_schema(n, d, {a: h}) for n, (_, a, d, h) in TOOLS.items()]
 SCHEMAS += [_schema(n, d, f, r) for n, (_, d, f, r) in FILE_TOOLS.items()]
 NETWORK = ("open_url", "web_search", "open_app")
-PRIVATE = ("search_chats", "list_memory", "find_files", "list_tabs", "read_page", "list_files", "read_file", "run_command", "get_deadlines",
+PRIVATE = ("see_screen", "search_chats", "list_memory", "find_files", "list_tabs", "read_page", "list_files", "read_file", "run_command", "get_deadlines",
            "browser_open", "browser_read", "browser_click", "browser_type",
            "app_read", "app_click", "app_type")
 
 
 BROWSER_TOOLS = ("browser_open", "browser_read", "browser_click", "browser_type")
 BROWSER_PHRASE = re.compile(r"\buse\s+your\s+browser\b", re.I)
+# A screenshot is only possible when the message is about the screen.
+SCREEN_PHRASE = re.compile(r"\b(screen|screenshot|this error|look at (this|my)|(can|do) you see|"
+                           r"what am i (looking at|seeing))\b", re.I)
 
 
 def allowed_tools(message: str, browser_open_now: bool) -> set[str]:
     """Which tools this message may use. The JARVIS browser is only for when the user asks."""
     names = set(TOOLS) | set(FILE_TOOLS)
+    if not SCREEN_PHRASE.search(message):
+        names.discard("see_screen")
     if BROWSER_PHRASE.search(message):
         return names - {"open_url"}  # so the page does not open in the user's own browser
     names.discard("browser_open")
