@@ -22,7 +22,7 @@ def test_camera_phrases():
     assert widget.camera_command("why is my camera blurry") is None
 
 
-@pytest.mark.parametrize("said", ["Open the web interface.", "can you open my dashboard", "show the JARVIS web page"])
+@pytest.mark.parametrize("said", ["Open the web interface.", "can you open my dashboard", "show the JARVIS web page", "open your web", "Jarvis, open its web interface"])
 def test_web_interface_phrases(said):
     assert widget.web_command(said)
 

@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import appcontrol, assignments, browser, deadlines, files, memory, screen, tabs, trust, volume, workspace
+from .config import load_settings
 from .errors import ToolError
 
 APPS_FILE = Path(__file__).resolve().parent.parent / "config" / "apps.json"
@@ -159,6 +160,14 @@ def close_app(name: str):
     return workspace.Pending(f"Close {name}", " ".join(command[:3]) + warning, execute)
 
 
+def open_jarvis() -> str:
+    """Open J.A.R.V.I.S's own web page. The private link never goes to the model."""
+    settings = load_settings()
+    if not webbrowser.open(f"http://127.0.0.1:{settings.port}/#token={settings.token}"):
+        raise ToolError("No web browser could be opened.")
+    return "Opened the J.A.R.V.I.S web interface."
+
+
 def close_browser() -> str:
     browser.close()
     return "Closed the J.A.R.V.I.S browser."
@@ -201,6 +210,7 @@ TOOLS = {
 PATH = "File path, full or relative to the first allowed folder"
 # name: (function, description, fields, required fields)
 FILE_TOOLS = {
+    "open_jarvis": (open_jarvis, "Open your own J.A.R.V.I.S web interface (also called its web, web page or dashboard). Never use open_url or web_search for this.", {}, None),
     "volume": (volume.control, "Change this PC's volume. Use for louder, quieter, mute, unmute or a set level.",
                {"action": "up, down, set or mute", "amount": "Percent from 0 to 100; leave empty for 10"}, ["action"]),
     "see_screen": (screen.see_screen, "Take one screenshot to see what is on the user's screen now. Use when they ask about their screen.", {}, None),

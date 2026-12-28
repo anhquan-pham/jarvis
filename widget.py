@@ -83,7 +83,8 @@ def camera_command(text: str) -> bool | None:
 def web_command(text: str) -> bool:
     """"open the web interface" and close variations."""
     return bool(re.fullmatch(r"(?:please |hey |jarvis |can you |could you )*(?:open|show|launch|start)"
-                             r"(?: up)?(?: the| my| your)?(?: jarvis)? (?:web ?(?:interface|page|app|ui)|interface|dashboard)"
+                             r"(?: up)?(?: the| my| your| its)?(?: own)?(?: jarvis)? "
+                             r"(?:web(?: ?(?:interface|page|app|ui))?|interface|dashboard)"
                              r"(?: please)?", plain(text)))
 
 

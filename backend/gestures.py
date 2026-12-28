@@ -66,6 +66,46 @@ def three_up(lms) -> bool:
     return all(_up(lms, t, p) for t, p in ((8, 6), (12, 10), (16, 14))) and not _up(lms, 20, 18)
 
 
+SWIPE_DISTANCE = 0.2  # of the picture width the open hand must travel
+SWIPE_TIME = 0.5      # seconds it has to do it in
+SWIPE_READY = 0.2     # the hand is seen open this long first, so entering the picture is not a swipe
+SWIPE_GRACE = 0.3     # a lost detection this short does not count as letting go
+
+
+class Swipe:
+    """One open hand moved sideways. After it fires, the hand has to close or leave before the next."""
+
+    def __init__(self):
+        self.seen = float("-inf")
+        self.reset()
+
+    def reset(self) -> None:
+        self.since = None
+        self.path = []  # (time, x, y) of the middle knuckle
+        self.done = False
+
+    def update(self, point, now: float) -> str | None:
+        """point: the middle knuckle while one open hand is up, else None. Returns "left" or "right"."""
+        if point is None:
+            if now - self.seen > SWIPE_GRACE:
+                self.reset()
+            return None
+        if now - self.seen > SWIPE_GRACE:
+            self.reset()
+        self.seen = now
+        if self.since is None:
+            self.since = now
+        if self.done or now - self.since < SWIPE_READY:
+            return None
+        self.path = [p for p in self.path if now - p[0] <= SWIPE_TIME] + [(now, point.x, point.y)]
+        for _, x, y in self.path:
+            dx, dy = point.x - x, (point.y - y) * 3 / 4
+            if abs(dx) >= SWIPE_DISTANCE and abs(dy) < abs(dx) / 2:
+                self.done, self.path = True, []
+                return "right" if dx > 0 else "left"  # the picture is mirrored, like the user sees it
+        return None
+
+
 CLAP_APART = 2.0  # hand lengths between the palms before the hands count as apart
 CLAP_TOUCH = 1.0  # hand lengths between the palms that count as together
 CLAP_TIME = 0.7   # seconds to get from apart to together
@@ -108,6 +148,24 @@ def minimize_window(user32=None) -> None:
     user32.PostMessageW(window, 0x0112, 0xF020, 0)  # WM_SYSCOMMAND, SC_MINIMIZE
 
 
+def move_window(direction: str, user32=None) -> None:
+    """Send the window in front to the monitor on the left or right: Win+Shift+arrow (Windows only).
+
+    Sent directly because pyautogui's arrow keys lose Shift when Num Lock is on.
+    """
+    if user32 is None:
+        if os.name != "nt":
+            return
+        import ctypes
+        user32 = ctypes.windll.user32
+    arrow = {"left": 0x25, "right": 0x27}[direction]
+    keys = ((0x5B, 1), (0xA0, 0), (arrow, 1))  # left Win, left Shift, arrow; 1 marks an extended key
+    for key, extended in keys:
+        user32.keybd_event(key, 0, extended, 0)
+    for key, extended in reversed(keys):
+        user32.keybd_event(key, 0, extended | 2, 0)  # 2: key up
+
+
 def gesture_name(hands) -> str:
     """The gesture being held up now, for the camera preview. Same order as GestureEngine.update."""
     if not hands:
@@ -119,6 +177,8 @@ def gesture_name(hands) -> str:
         return "Two Fingers Down: Close Tab"
     if len(hands) == 1 and three_up(lms):
         return "Three Fingers: Volume"
+    if all_five_up(lms):
+        return "Open Hand: Swipe to Move Window"
     index, middle, ring, pinky = (_up(lms, t, p) for t, p in ((8, 6), (12, 10), (16, 14), (20, 18)))
     thumb = _thumb_out(lms)
     if index and not (middle or ring or pinky):
@@ -145,6 +205,8 @@ class GestureEngine:
         self.started = 0.0
         self.last_action = float("-inf")
         self.slider = FingerSlider()
+        self.swipe = Swipe()
+        self.two_hands_at = float("-inf")
         self.tab_closed = False  # one close per gesture: let go before the next
         self.down_seen = float("-inf")
         self.apart_at = float("-inf")  # when the two hands were last apart
@@ -182,6 +244,15 @@ class GestureEngine:
                 press_steps(moved)
                 return f"Volume {'+' if moved > 0 else '-'}{abs(moved) * 2}%"
             return None
+        # A clap can show as one moving hand for a moment, so two hands block swiping.
+        if len(hands) == 2:
+            self.two_hands_at = now
+        palm = (len(hands) == 1 and now - self.two_hands_at > SWIPE_TIME and all_five_up(hands[0]))
+        direction = self.swipe.update(hands[0][9] if palm else None, now)
+        if direction:
+            self.prev_y = self.active = None
+            self.actions.move_window(direction)
+            return f"Swipe {direction.title()}: Window to {direction.title()} Monitor"
         if not hands:
             self.prev_y = None
             return None
@@ -271,6 +342,7 @@ class Actions:
     press = lambda self, key: self._do("press", key)
     hotkey = lambda self, *keys: self._do("hotkey", *keys)
     minimize = lambda self: minimize_window()
+    move_window = lambda self, direction: move_window(direction)
 
 
 class Camera:

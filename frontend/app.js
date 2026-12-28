@@ -199,6 +199,11 @@ function widgetCommand(text){
   const said=text.toLowerCase().replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim();
   return /^(?:please |hey |jarvis |can you |could you )*(open|show|start|launch)(?: the| my| your)? widget(?: please)?$/.test(said);
 }
+// "open the web interface": this page is it, so nothing needs opening.
+function webCommand(text){
+  const said=text.toLowerCase().replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim();
+  return /^(?:please |hey |jarvis |can you |could you )*(?:open|show|launch|start)(?: up)?(?: the| my| your| its)?(?: own)?(?: jarvis)? (?:web(?: ?(?:interface|page|app|ui))?|interface|dashboard)(?: please)?$/.test(said);
+}
 // Said on its own, "stop" or "stop listening" turns voice mode off.
 function stopCommand(text){
   const said=text.toLowerCase().replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim();
@@ -207,6 +212,7 @@ function stopCommand(text){
 async function reply_to(text){
   if(!voice)openChat();
   if(widgetCommand(text)){addMessage(text,'user');const note=await openWidget();addMessage(note,'assistant');return note}
+  if(webCommand(text)){const note='You are already on the web interface.';addMessage(text,'user');addMessage(note,'assistant');return note}
   const cam=cameraCommand(text);
   if(cam){addMessage(text,'user');const note=await cam();addMessage(note,'assistant');return note}
   if(modelsCommand(text)){addMessage(text,'user');return modelMenu()}

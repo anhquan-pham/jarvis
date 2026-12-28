@@ -34,7 +34,8 @@ Built with Python, FastAPI, SQLite and plain HTML, CSS and JavaScript.
 | Assignment alerts | With `D2L_CALENDAR_URL` set, JARVIS tracks your deadlines and messages you on Discord through Hermes about 6 hours before one is due. Say "I finished lab 2" to drop it, or "send a test reminder" to check Hermes. The PC and backend must be on |
 | Wake word | Click **WAKE OFF** once to turn it on, then say "Hey Jarvis". Voice mode starts, and JARVIS opens in the browser if the page is closed. Turns off again after about 16 quiet seconds. Sound is checked on this PC only. The backend must be running. The desktop widget answers instead when it is open |
 | Stop voice mode | Say "stop" or "stop listening". While JARVIS is talking, the first "stop" may only cut it off; say it again |
-| Camera and widget by voice | "Turn on my camera", "turn off the camera", "open the widget" (in the web page), "open the web interface" (in the widget) |
+| Camera and widget by voice | "Turn on my camera", "turn off the camera", "open the widget" (in the web page), "open the web interface" (in the widget or by asking JARVIS) |
+| Move a window to another monitor | Camera on, hold up one open hand (all five fingers), then swipe left or right. Lower the hand before the next swipe |
 | Add an app | Edit `config/apps.json` |
 | Stop a reply | In voice mode, just talk. Or click ■, press Esc, or send a new message |
 | Show or hide chat | Tab on the right edge, or Ctrl+K |
