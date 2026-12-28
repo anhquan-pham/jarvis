@@ -15,7 +15,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, StrictBool
 
-from . import assignments, browser, gestures, hotkey, memory, screen, tabs, telemetry, tools, trust, voice, wake, workspace
+from . import assignments, browser, gestures, hotkey, memory, routines, screen, tabs, telemetry, tools, trust, voice, wake, workspace
 from .approvals import Approvals
 from .config import ROOT, Settings, load_settings
 from .llm import LLMError, LMStudio
@@ -125,6 +125,7 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
 
     def stop_all() -> None:
         halts["count"] += 1
+        routines.cancel()
         approvals.reject_all()
 
     app.state.stop_all = stop_all
@@ -307,6 +308,12 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
             yield sse("message.started", {"conversation_id": conversation_id})
             reply = []
             messages = []
+            routine = routines.answer(request.message)
+            if routine:
+                remember(routine)
+                yield sse("message.delta", {"text": routine})
+                yield sse("message.completed", {"model": None, "speed": None})
+                return
             try:
                 try:
                     model = await pick_model(request.provider, request.model)
