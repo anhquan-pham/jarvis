@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-widget = pytest.importorskip("widget")  # needs requirements-widget.txt
+widget = pytest.importorskip("widget")  # needs requirements.txt
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication([])

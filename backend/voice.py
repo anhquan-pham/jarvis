@@ -14,7 +14,7 @@ class VoiceError(Exception):
     """A message that is safe to show the user."""
 
 
-INSTALL = "Voice is not installed. Run: pip install -r requirements-voice.txt"
+INSTALL = "Voice is not installed. Run: pip install -r requirements.txt"
 
 
 def transcribe(audio: bytes) -> str:

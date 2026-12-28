@@ -219,7 +219,7 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
     @app.post("/api/v1/widget")
     async def open_widget():
         if importlib.util.find_spec("PySide6") is None:
-            return JSONResponse({"error": "The widget is not installed. Run: pip install -r requirements-widget.txt"},
+            return JSONResponse({"error": "The widget is not installed. Run: pip install -r requirements.txt"},
                                 status_code=503)
         windowless = Path(sys.executable).with_name("pythonw.exe")
         python = windowless if windowless.exists() else Path(sys.executable)

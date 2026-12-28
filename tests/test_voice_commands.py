@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-widget = pytest.importorskip("widget")  # needs requirements-widget.txt
+widget = pytest.importorskip("widget")  # needs requirements.txt
 
 
 @pytest.mark.parametrize("said", ["stop", "Stop.", "Stop listening", "Jarvis, stop", "stop voice mode"])

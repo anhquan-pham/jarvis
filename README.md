@@ -20,7 +20,7 @@ Built with Python, FastAPI, SQLite and plain HTML, CSS and JavaScript.
 
 1. In LM Studio, load a chat model (context length 16000 or more) and start the local server.
 2. Edit `.env` (cloud keys and calendar link, all optional) and `config/folders.json` (folders JARVIS may use, outside this project, with doubled backslashes).
-3. Run `.\.venv\Scripts\python run.py` and open the private link it prints.
+3. Double-click `start.bat`. It creates `.venv` if needed, installs `requirements.txt` and starts JARVIS. Open the private link it prints.
 
 ## Using it
 | To | Do this |
@@ -53,7 +53,6 @@ Built with Python, FastAPI, SQLite and plain HTML, CSS and JavaScript.
 
 ## Desktop widget (optional)
 
-    .\.venv\Scripts\python -m pip install -r requirements-widget.txt
     .\.venv\Scripts\python widget.py shortcut
 
 Double-click **JARVIS** on the desktop. Click the floating logo to chat, drag it to move, right-click to quit. Click the small reactor in the chat to turn voice mode on or off: talk, hear the reply, and talk over it to interrupt. Approvals can be clicked, approved with Enter, or answered by voice. If the speakers interrupt JARVIS on their own, right-click the logo and lower **Interrupt sensitivity**. The widget keeps its own conversation; the camera stays in the web page.
@@ -82,5 +81,4 @@ Then say "close YouTube" and approve. The extension can see your tab titles and 
 
 ## Tests
 
-    .\.venv\Scripts\python -m pip install -r requirements-dev.txt
     .\.venv\Scripts\python -m pytest

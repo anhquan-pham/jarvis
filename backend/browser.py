@@ -53,7 +53,7 @@ def _page():
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
-        raise ToolError("Browser control is not installed. Install requirements-browser.txt.") from None
+        raise ToolError("Browser control is not installed. Install requirements.txt.") from None
     if _context is not None:
         try:
             return _context.pages[-1] if _context.pages else _context.new_page()

@@ -597,7 +597,7 @@ class Panel(QWidget):
         try:
             import sounddevice
         except (ImportError, OSError):
-            return self.note("Voice needs one more package. Run: pip install -r requirements-widget.txt")
+            return self.note("Voice needs one more package. Run: pip install -r requirements.txt")
         heard_bytes = bytearray()
         try:
             self.audio = sounddevice.RawInputStream(

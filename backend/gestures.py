@@ -432,7 +432,7 @@ class Camera:
             except ImportError as problem:
                 # Shows the real cause, such as a different Python or a package that failed to load.
                 self.error = (f"Camera package problem: {problem}. Install with the same Python that runs "
-                              f"JARVIS: {sys.executable} -m pip install -r requirements-camera.txt")
+                              f"JARVIS: {sys.executable} -m pip install -r requirements.txt")
                 return
             try:
                 from mediapipe.tasks import python as tasks
