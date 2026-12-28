@@ -14,8 +14,8 @@ class Keys:
     def __init__(self):
         self.pressed = []
 
-    def minimize(self):
-        self.pressed.append("minimize")
+    def hotkey(self, *keys):
+        self.pressed.append(keys)
 
 
 def run(*frames):
@@ -30,8 +30,8 @@ APART = [hand(0.2), hand(0.8)]
 TOGETHER = [hand(0.46), hand(0.54)]
 
 
-def test_clap_minimizes_once():
-    assert run((0.0, APART), (0.2, TOGETHER), (0.3, TOGETHER)) == ["minimize"]
+def test_clap_closes_the_window_once():
+    assert run((0.0, APART), (0.2, TOGETHER), (0.3, TOGETHER)) == [("alt", "f4")]
 
 
 def test_slow_or_already_together_is_not_a_clap():
@@ -62,3 +62,13 @@ def test_minimize_skips_the_desktop():
     gestures.minimize_window(window)
     gestures.minimize_window(desktop)
     assert window.sent == [(7, 0x0112, 0xF020, 0)] and desktop.sent == []
+
+
+def test_two_open_hands_held_still_do_nothing():
+    assert run(*((i * 0.5, APART) for i in range(10))) == []
+
+
+def test_maximize_sends_the_title_bar_command():
+    window = User32("Chrome_WidgetWin_1")
+    gestures.maximize_window(window)
+    assert window.sent == [(7, 0x0112, 0xF030, 0)]

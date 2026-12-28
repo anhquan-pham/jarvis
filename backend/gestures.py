@@ -33,7 +33,6 @@ def ensure_model(path: Path = MODEL_PATH) -> Path:
         raise ToolError(f"The hand model could not be downloaded. Save {MODEL_URL} as {path} and try again.") from None
     return path
 
-ALT_F4_HOLD = 2.0  # seconds; longer than the other gestures so it is never an accident
 CLOSE_TAB_HOLD = 1.0  # seconds
 PLAY_HOLD = 1.0  # seconds
 CLOSE_TAB_GRACE = 0.3  # a lost detection this short does not count as letting go
@@ -85,7 +84,7 @@ SWIPE_GRACE = 0.3     # a lost detection this short does not count as letting go
 
 
 class Swipe:
-    """One open hand moved sideways. After it fires, the hand has to close or leave before the next."""
+    """One open hand moved sideways, up or down. After it fires, the hand has to close or leave before the next."""
 
     def __init__(self):
         self.seen = float("-inf")
@@ -97,7 +96,7 @@ class Swipe:
         self.done = False
 
     def update(self, point, now: float) -> str | None:
-        """point: the middle knuckle while one open hand is up, else None. Returns "left" or "right"."""
+        """point: the middle knuckle while one open hand is up, else None. Returns "left", "right", "up" or "down"."""
         if point is None:
             if now - self.seen > SWIPE_GRACE:
                 self.reset()
@@ -115,6 +114,9 @@ class Swipe:
             if abs(dx) >= SWIPE_DISTANCE and abs(dy) < abs(dx) / 2:
                 self.done, self.path = True, []
                 return "right" if dx > 0 else "left"  # the picture is mirrored, like the user sees it
+            if abs(dy) >= SWIPE_DISTANCE and abs(dx) < abs(dy) / 2:
+                self.done, self.path = True, []
+                return "down" if dy > 0 else "up"  # y grows downwards in the picture
         return None
 
 
@@ -135,8 +137,8 @@ def _clap_gap(hands) -> float | None:
     return abs(x1 - x2) / size if abs(y1 - y2) <= size else None
 
 
-def minimize_window(user32=None) -> None:
-    """Minimize the window in front, the same as clicking its minimize button (Windows only).
+def _window_command(command: int, user32=None) -> None:
+    """Send a title bar button command to the window in front (Windows only).
 
     Win+Down is not used: on a maximized window it only restores it the first time.
     """
@@ -157,7 +159,15 @@ def minimize_window(user32=None) -> None:
     user32.GetClassNameW(window, name, 256)
     if name.value in ("Progman", "WorkerW", "Shell_TrayWnd"):  # the desktop and taskbar stay
         return
-    user32.PostMessageW(window, 0x0112, 0xF020, 0)  # WM_SYSCOMMAND, SC_MINIMIZE
+    user32.PostMessageW(window, 0x0112, command, 0)  # WM_SYSCOMMAND
+
+
+def minimize_window(user32=None) -> None:
+    _window_command(0xF020, user32)  # SC_MINIMIZE
+
+
+def maximize_window(user32=None) -> None:
+    _window_command(0xF030, user32)  # SC_MAXIMIZE
 
 
 def move_window(direction: str, user32=None) -> None:
@@ -183,14 +193,14 @@ def gesture_name(hands) -> str:
     if not hands:
         return "No hand"
     if len(hands) == 2:
-        return "10 Fingers: Alt + F4" if all(all_five_up(h) for h in hands) else "Two Hands: Clap"
+        return "Two Hands: Clap to Close Window"
     lms = hands[0]
     if len(hands) == 1 and two_down(lms):
         return "Two Fingers Down: Close Tab"
     if len(hands) == 1 and three_up(lms):
         return "Three Fingers: Volume"
     if all_five_up(lms):
-        return "Open Hand: Swipe to Move Window"
+        return "Open Hand: Swipe to Control Window"
     if thumbs_up(lms):
         return "Thumbs Up: Play / Pause"
     index, middle, ring, pinky = (_up(lms, t, p) for t, p in ((8, 6), (12, 10), (16, 14), (20, 18)))
@@ -267,6 +277,12 @@ class GestureEngine:
         direction = self.swipe.update(hands[0][9] if palm else None, now)
         if direction:
             self.prev_y = self.active = None
+            if direction == "up":
+                self.actions.maximize()
+                return "Swipe Up: Maximize Window"
+            if direction == "down":
+                self.actions.minimize()
+                return "Swipe Down: Minimize Window"
             self.actions.move_window(direction)
             return f"Swipe {direction.title()}: Window to {direction.title()} Monitor"
         if not hands:
@@ -286,21 +302,15 @@ class GestureEngine:
                 return "Thumbs Up: Play / Pause"
             return None
         if len(hands) == 2:
-            self.prev_y = None
+            self.prev_y = self.active = None
             gap = _clap_gap(hands)
             if gap is not None and gap > CLAP_APART:
                 self.apart_at = now
             elif (gap is not None and gap < CLAP_TOUCH and now - self.apart_at <= CLAP_TIME
                     and now - self.last_action >= 2.0):
-                self.apart_at, self.last_action, self.active = float("-inf"), now, None
-                self.actions.minimize()
-                return "Clap: Minimize Window"
-            if all(all_five_up(hand) for hand in hands):
-                if self._hold("alt_f4", now, hold=ALT_F4_HOLD):
-                    self.actions.hotkey("alt", "f4")
-                    return "10 Fingers: Alt + F4"
-                return None
-            self.active = None
+                self.apart_at, self.last_action = float("-inf"), now
+                self.actions.hotkey("alt", "f4")
+                return "Clap: Alt + F4"
             return None
         lms = hands[0]
         index, middle, ring, pinky = (_up(lms, t, p) for t, p in ((8, 6), (12, 10), (16, 14), (20, 18)))
@@ -371,6 +381,7 @@ class Actions:
     press = lambda self, key: self._do("press", key)
     hotkey = lambda self, *keys: self._do("hotkey", *keys)
     minimize = lambda self: minimize_window()
+    maximize = lambda self: maximize_window()
     move_window = lambda self, direction: move_window(direction)
 
 

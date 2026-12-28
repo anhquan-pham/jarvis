@@ -16,6 +16,6 @@ def test_names():
     assert gesture_name([hand()]) == "Fist: Click"
     assert gesture_name([hand(8)]) == "Point: Move Cursor"
     assert gesture_name([hand(8, 12)]) == "Two Fingers: Scroll"
-    assert gesture_name([hand(), hand()]) == "Two Hands: Clap"
+    assert gesture_name([hand(), hand()]) == "Two Hands: Clap to Close Window"
     assert gesture_name([hand(8, 12, 16)]) == "Three Fingers: Volume"
     assert gesture_name([hand(8, 16)]) == "No gesture"

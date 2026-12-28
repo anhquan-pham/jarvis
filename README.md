@@ -35,7 +35,9 @@ Built with Python, FastAPI, SQLite and plain HTML, CSS and JavaScript.
 | Wake word | Click **WAKE OFF** once to turn it on, then say "Hey Jarvis". Voice mode starts, and JARVIS opens in the browser if the page is closed. Turns off again after about 16 quiet seconds. Sound is checked on this PC only. The backend must be running. The desktop widget answers instead when it is open: its logo spins faster and glows while listening, and the chat stays closed unless something needs your approval |
 | Stop voice mode | Say "stop" or "stop listening". While JARVIS is talking, the first "stop" may only cut it off; say it again |
 | Camera and widget by voice | "Turn on my camera", "turn off the camera", "open the widget" (in the web page), "open the web interface" (in the widget or by asking JARVIS) |
-| Move a window to another monitor | Camera on, hold up one open hand (all five fingers), then swipe left or right. Lower the hand before the next swipe |
+| Move a window to another monitor | Camera on, hold up one open hand (all five fingers), then swipe left or right. Make a fist before lowering your hand |
+| Maximize or minimize a window | Same open hand: swipe up to maximize, down to minimize |
+| Close a window (Alt + F4) | Camera on, clap your hands once |
 | Play or pause | Camera on, hold a thumbs up for about a second. Lower the hand before the next one |
 | Night routine | Say or type "good night". The PC turns off 2 minutes later. Say "cancel shutdown" or press Ctrl + Shift + Left Alt to stop it. The backend must stay running |
 | Add an app | Edit `config/apps.json` |

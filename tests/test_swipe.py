@@ -56,7 +56,7 @@ def test_keys_sent_to_windows():
 
     gestures.move_window("left", User32())
     assert sent == [(0x5B, 1), (0xA0, 0), (0x25, 1), (0x25, 3), (0xA0, 2), (0x5B, 3)]
-    assert gestures.gesture_name([palm()]) == "Open Hand: Swipe to Move Window"
+    assert gestures.gesture_name([palm()]) == "Open Hand: Swipe to Control Window"
 
 
 def test_open_jarvis_opens_its_own_page_only(monkeypatch):
@@ -66,3 +66,18 @@ def test_open_jarvis_opens_its_own_page_only(monkeypatch):
     worked, text = tools.run("open_jarvis", "{}", False)
     assert worked and "secret" not in text
     assert opened == ["http://127.0.0.1:8000/#token=secret"]
+
+
+@pytest.mark.parametrize("ys, action", [((0.8, 0.8, 0.8, 0.6, 0.4), "maximize"), ((0.4, 0.4, 0.4, 0.6, 0.8), "minimize")])
+def test_vertical_swipe(monkeypatch, ys, action):
+    e, keys, _ = engine(monkeypatch)
+    for i, y in enumerate(ys):
+        e.update([palm(0.5, y)], i * 0.1)
+    assert keys.pressed == [(action,)]
+
+
+def test_diagonal_move_does_nothing(monkeypatch):
+    e, keys, _ = engine(monkeypatch)
+    for i, step in enumerate((0, 0, 0, 0.15, 0.3)):
+        e.update([palm(0.3 + step, 0.4 + step)], i * 0.1)
+    assert keys.pressed == []
