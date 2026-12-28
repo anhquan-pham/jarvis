@@ -38,7 +38,45 @@ def _resolve(path: str) -> Path:
     return target
 
 
+def _explorer_windows():
+    """The open File Explorer windows and the user32 library, or nothing outside Windows."""
+    if os.name != "nt":
+        return [], None
+    import ctypes
+
+    import comtypes
+    import comtypes.client
+
+    comtypes.CoInitialize()  # tools run on worker threads
+    shell = comtypes.client.CreateObject("Shell.Application", dynamic=True)
+    return list(shell.Windows()), ctypes.windll.user32
+
+
+def _reuse_explorer(folder: Path) -> bool:
+    """Show the folder in the File Explorer window used last, instead of opening another one."""
+    try:
+        windows, user32 = _explorer_windows()
+        explorers = {int(w.HWND): w for w in windows
+                     if str(w.FullName).lower().endswith("explorer.exe")}
+        if not explorers:
+            return False
+        handle = user32.GetTopWindow(None)  # walk from the front window to the back
+        while handle and handle not in explorers:
+            handle = user32.GetWindow(handle, 2)  # GW_HWNDNEXT
+        if not handle:
+            return False
+        explorers[handle].Navigate(str(folder))
+        if user32.IsIconic(handle):
+            user32.ShowWindow(handle, 9)  # SW_RESTORE
+        user32.SetForegroundWindow(handle)
+        return True
+    except Exception:  # COM raises many error types; a new window still works
+        return False
+
+
 def _start(target: Path) -> str:
+    if target.is_dir() and _reuse_explorer(target):
+        return f"Opened {target} in the same File Explorer window"
     try:
         if os.name == "nt":
             os.startfile(target)
