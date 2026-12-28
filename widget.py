@@ -167,6 +167,7 @@ def paint_reactor(p: QPainter, size: float, state: str, phase: float, level: flo
 
 
 # Degrees turned every 30 ms: slow while listening, fast while working.
+LOGO_LISTENING_SPEED = 9.0  # the floating logo spins up while it listens
 SPEEDS = {"idle": 0.3, "listening": 1.0, "busy": 7.0, "approval": 2.0, "speaking": 1.0}
 
 
@@ -183,8 +184,11 @@ class Reactor(QWidget):
         timer.start(30)
 
     def tick(self):
-        self.phase = (self.phase + SPEEDS[self.state]) % 3600
+        self.phase = (self.phase + self.speed()) % 3600
         self.update()
+
+    def speed(self) -> float:
+        return SPEEDS[self.state]
 
     def paintEvent(self, _):
         paint_reactor(QPainter(self), self.width(), self.state, self.phase, self.level)
@@ -211,6 +215,26 @@ class Logo(Reactor):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setToolTip("J.A.R.V.I.S: click to chat, drag to move, right-click for options")
         self.press = None
+
+    def speed(self) -> float:
+        return LOGO_LISTENING_SPEED if self.state == "listening" else super().speed()
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if self.state != "listening":
+            return
+        # Brighter while it listens: the reactor's light is added on top, with a glowing rim.
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setCompositionMode(QPainter.CompositionMode_Plus)
+        glow = QRadialGradient(42, 42, 42)
+        for at, alpha in ((0, 150), (0.5, 60), (0.85, 90), (1, 0)):
+            colour = QColor(CYAN)
+            colour.setAlpha(alpha)
+            glow.setColorAt(at, colour)
+        p.setPen(Qt.NoPen)
+        p.setBrush(glow)
+        p.drawEllipse(0, 0, 84, 84)
 
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
@@ -259,7 +283,7 @@ class Panel(QWidget):
 
     state = Signal(str)
     level = Signal(float)
-    woken = Signal()
+    needs_you = Signal()  # something only the chat panel can show
 
     def __init__(self, port: int, token: str):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
@@ -458,9 +482,11 @@ class Panel(QWidget):
     def wake_up(self):
         if self.audio:
             return
-        self.woken.emit()
+        # The panel stays closed: the logo shows that JARVIS is listening.
         self.toggle_voice()
         self.wake_started = bool(self.audio)
+        if not self.audio:
+            self.needs_you.emit()  # the reason is in the chat
 
     def read(self, reply):
         if reply is not self.stream or reply.attribute(QNetworkRequest.HttpStatusCodeAttribute) != 200:
@@ -477,6 +503,7 @@ class Panel(QWidget):
             self.log.setPlainText(self.log_before + "\nJ.A.R.V.I.S: " + self.reply_text)
             self.log.verticalScrollBar().setValue(self.log.verticalScrollBar().maximum())
         elif name == "approval.required":
+            self.needs_you.emit()  # you have to see what you are approving
             self.approval = data["id"]
             self.card_title.setText("Waiting for your approval: " + data["title"])
             self.card_detail.setPlainText(data["detail"])
@@ -855,7 +882,7 @@ def main():
     logo.moved.connect(lambda: place(logo, panel) if panel.isVisible() else None)
     panel.state.connect(set_state)
     panel.level.connect(lambda level: setattr(logo, "level", level))
-    panel.woken.connect(lambda: None if panel.isVisible() else toggle())
+    panel.needs_you.connect(lambda: None if panel.isVisible() else toggle())
     panel.watch_wake()
     screen = app.primaryScreen().availableGeometry()
     logo.move(screen.right() - 110, screen.bottom() - 110)

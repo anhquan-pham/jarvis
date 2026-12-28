@@ -147,3 +147,23 @@ def test_enter_without_a_card_does_nothing(panel):
     panel.posted.clear()
     press_enter(panel.input)
     assert not panel.posted
+
+
+def test_hey_jarvis_keeps_the_panel_closed(panel):
+    panel.stop_voice()
+    shown, states = [], []
+    panel.needs_you.connect(lambda: shown.append(True))
+    panel.state.connect(states.append)
+    panel.wake_up()
+    assert panel.audio and not shown and states[-1] == "listening"
+    show_card(panel)
+    assert shown
+
+
+def test_the_logo_spins_faster_and_glows_while_listening():
+    logo = widget.Logo()
+    idle = logo.grab().toImage()
+    logo.state = "listening"
+    assert logo.speed() == widget.LOGO_LISTENING_SPEED > widget.SPEEDS["listening"]
+    lit = logo.grab().toImage()
+    assert lit.pixelColor(42, 8).lightness() > idle.pixelColor(42, 8).lightness()
