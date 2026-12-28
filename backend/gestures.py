@@ -35,6 +35,7 @@ def ensure_model(path: Path = MODEL_PATH) -> Path:
 
 ALT_F4_HOLD = 2.0  # seconds; longer than the other gestures so it is never an accident
 CLOSE_TAB_HOLD = 1.0  # seconds
+PLAY_HOLD = 1.0  # seconds
 CLOSE_TAB_GRACE = 0.3  # a lost detection this short does not count as letting go
 TIPS = {4: "Thumb", 8: "Index", 12: "Middle", 16: "Ring", 20: "Pinky"}
 
@@ -59,6 +60,17 @@ def two_down(lms) -> bool:
     pointing = all(lms[tip].y - lms[mcp].y > abs(lms[tip].x - lms[mcp].x) * 4 / 3
                    and reach(tip) > reach(tip - 2) for tip, mcp in ((8, 5), (12, 9)))
     return pointing and all(reach(tip) < reach(tip - 2) for tip in (16, 20))
+
+
+def thumbs_up(lms) -> bool:
+    """Thumb pointing up above a closed fist. A sideways thumb is the YouTube skip gesture."""
+    def reach(i, j=0):
+        return math.hypot((lms[i].x - lms[j].x) * 4 / 3, lms[i].y - lms[j].y)
+
+    rise = lms[2].y - lms[4].y
+    return (rise > 1.5 * abs(lms[4].x - lms[2].x) * 4 / 3
+            and lms[5].y - lms[4].y > 0.3 * reach(9)  # well above the first knuckle
+            and all(reach(tip) < reach(tip - 2) for tip in (8, 12, 16, 20)))
 
 
 def three_up(lms) -> bool:
@@ -179,6 +191,8 @@ def gesture_name(hands) -> str:
         return "Three Fingers: Volume"
     if all_five_up(lms):
         return "Open Hand: Swipe to Move Window"
+    if thumbs_up(lms):
+        return "Thumbs Up: Play / Pause"
     index, middle, ring, pinky = (_up(lms, t, p) for t, p in ((8, 6), (12, 10), (16, 14), (20, 18)))
     thumb = _thumb_out(lms)
     if index and not (middle or ring or pinky):
@@ -206,6 +220,8 @@ class GestureEngine:
         self.last_action = float("-inf")
         self.slider = FingerSlider()
         self.swipe = Swipe()
+        self.played = False  # one play/pause per thumbs up
+        self.thumb_seen = float("-inf")
         self.two_hands_at = float("-inf")
         self.tab_closed = False  # one close per gesture: let go before the next
         self.down_seen = float("-inf")
@@ -255,6 +271,19 @@ class GestureEngine:
             return f"Swipe {direction.title()}: Window to {direction.title()} Monitor"
         if not hands:
             self.prev_y = None
+        liked = len(hands) == 1 and thumbs_up(hands[0])
+        if liked:
+            self.thumb_seen = now
+        elif now - self.thumb_seen > CLOSE_TAB_GRACE:
+            self.played = False
+        if not hands:
+            return None
+        if liked:
+            self.prev_y = None
+            if not self.played and self._hold("play_pause", now, hold=PLAY_HOLD):
+                self.played = True
+                self.actions.press("playpause")
+                return "Thumbs Up: Play / Pause"
             return None
         if len(hands) == 2:
             self.prev_y = None
