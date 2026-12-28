@@ -40,6 +40,7 @@ Built with Python, FastAPI, SQLite and plain HTML, CSS and JavaScript.
 | Maximize or minimize a window | Same open hand: swipe up to maximize, down to minimize |
 | YouTube full screen on or off | Both palms to the camera, index tips touching and thumb tips touching (a diamond), then pull your hands apart. YouTube must be the window in front |
 | Click and drag | Pinch thumb and index tips to grab, move your hand, open your fingers to drop. Point first to put the cursor on the thing |
+| Switch window (Alt + Tab) | Hold up index and pinky (horns) for half a second. Move your hand left or right to choose, then make a fist or lower your hand |
 | Close a window (Alt + F4) | Camera on, clap your hands once |
 | Play or pause | Camera on, hold a thumbs up for about a second. Lower the hand before the next one |
 | Night routine | Say or type "good night". The PC turns off 2 minutes later. Say "cancel shutdown" or press Ctrl + Shift + Left Alt to stop it. The backend must stay running |

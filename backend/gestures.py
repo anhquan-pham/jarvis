@@ -127,6 +127,10 @@ PINCH_CLOSE = 0.25  # hand lengths between thumb and index tips to grab
 PINCH_OPEN = 0.45   # and to let go; wider, so a shaky hand does not drop
 PINCH_HOLD = 0.25   # seconds before the mouse button goes down
 PINCH_GRACE = 0.2   # a lost pinch this short does not drop
+SWITCH_HOLD = 0.5   # seconds of horns before the window switcher opens
+SWITCH_STEP = 0.08  # of the picture width the hand moves for each window
+SWITCH_GONE = 0.4   # the hand is out of the picture this long to choose
+SWITCH_LIMIT = 15.0 # seconds; Alt is never held longer than this
 DIAMOND_PULL = 1.0  # hand lengths the palms must move apart from the diamond
 DIAMOND_TIME = 1.5  # seconds to do it after the diamond was last seen
 
@@ -167,6 +171,16 @@ def pinch(lms, limit: float = PINCH_CLOSE) -> bool:
     """Thumb and index tips touching, held out from the palm (in a fist they are curled in)."""
     return (_dist(lms[4], lms[8]) < limit * _dist(lms[9], lms[0])
             and _dist(lms[8], lms[0]) > 1.2 * _dist(lms[5], lms[0]))
+
+
+def horns(lms) -> bool:
+    """Index and pinky up, middle and ring down. The thumb does not matter."""
+    return (_up(lms, 8, 6) and _up(lms, 20, 18)
+            and not (_up(lms, 12, 10) or _up(lms, 16, 14)))
+
+
+def fist(lms) -> bool:
+    return not any(_up(lms, t, p) for t, p in ((8, 6), (12, 10), (16, 14), (20, 18)))
 
 
 def youtube_fullscreen(press, user32=None) -> None:
@@ -245,6 +259,8 @@ def gesture_name(hands) -> str:
     lms = hands[0]
     if pinch(lms):
         return "Pinch: Click and Drag"
+    if horns(lms):
+        return "Horns: Switch Window"
     if len(hands) == 1 and two_down(lms):
         return "Two Fingers Down: Close Tab"
     if len(hands) == 1 and three_up(lms):
@@ -287,6 +303,8 @@ class GestureEngine:
         self.down_seen = float("-inf")
         self.apart_at = float("-inf")  # when the two hands were last apart
         self.diamond_at, self.diamond_gap = float("-inf"), 0.0
+        self.horns_since = self.switch_at = None
+        self.switch_seen, self.switch_x, self.switch_fist = 0.0, 0.0, False
         self.pinch_since = None
         self.pinch_seen = float("-inf")
         self.dragging = False
@@ -301,8 +319,56 @@ class GestureEngine:
             return True
         return False
 
+    def _switch(self, hands, now) -> tuple[bool, str | None]:
+        """Alt + Tab with one hand. Returns (the switcher owns this frame, text to show)."""
+        hand = hands[0] if len(hands) == 1 else None
+        if self.switch_at is None:
+            if self.switch_fist:  # the fist that chose a window must not also click
+                if hand is not None and fist(hand):
+                    return True, None
+                self.switch_fist = False
+            if hand is None or not horns(hand) or pinch(hand):
+                self.horns_since = None
+                return False, None
+            if self.horns_since is None:
+                self.horns_since = now
+            if now - self.horns_since < SWITCH_HOLD:
+                return True, None
+            self.switch_at, self.switch_seen, self.switch_x = now, now, hand[9].x
+            self.actions.switch_start()
+            return True, "Window Switcher: move left or right, fist to choose"
+        chosen = now - self.switch_at >= SWITCH_LIMIT or len(hands) > 1
+        if hand is not None:
+            self.switch_seen = now
+            if fist(hand):
+                chosen = self.switch_fist = True
+            else:
+                moved = hand[9].x - self.switch_x
+                if abs(moved) >= SWITCH_STEP:
+                    self.switch_x = hand[9].x
+                    way = "right" if moved > 0 else "left"
+                    self.actions.press(way)
+                    return True, f"Window Switcher: {way}"
+        elif not hands:
+            chosen = chosen or now - self.switch_seen > SWITCH_GONE
+        if not chosen:
+            return True, None
+        self._end_switch()
+        self.two_hands_at = max(self.two_hands_at, now + 0.5)  # no swipe right after
+        return True, "Window Switcher: chosen"
+
+    def _end_switch(self) -> None:
+        self.horns_since = None
+        if self.switch_at is not None:
+            self.switch_at = None
+            self.actions.switch_end()
+
     def release(self) -> None:
-        """Drop whatever is being dragged."""
+        """Drop whatever is being dragged and let go of Alt."""
+        self._end_switch()
+        self.release_pinch()
+
+    def release_pinch(self) -> None:
         self.pinch_since = None
         if self.dragging:
             self.dragging = False
@@ -336,7 +402,7 @@ class GestureEngine:
         if len(hands) < 2 and now - self.pinch_seen <= PINCH_GRACE:
             return True, None
         dropped = self.dragging
-        self.release()
+        self.release_pinch()
         if dropped:  # the opening hand must not swipe a window away
             self.two_hands_at = max(self.two_hands_at, now + 0.5)
         return dropped, "Pinch: Drop" if dropped else None
@@ -344,6 +410,14 @@ class GestureEngine:
     def update(self, hands: list, now: float | None = None) -> str | None:
         """hands: a list of landmark lists (one per hand). Returns text to show, if an action ran."""
         now = time.time() if now is None else now
+        if not self.dragging:
+            switching, text = self._switch(hands, now)
+            if switching:
+                self.release_pinch()
+                self.prev_y = self.active = None
+                self.slider.reset()
+                self.swipe.reset()
+                return text
         pinching, text = self._pinch(hands, now)
         if pinching:
             self.prev_y = self.active = None
@@ -496,6 +570,18 @@ class Actions:
     maximize = lambda self: maximize_window()
     fullscreen = lambda self: youtube_fullscreen(self.press)
     mouse_down = lambda self: self._do("mouseDown")
+    def switch_start(self):
+        self._do("keyDown", "alt")
+        self._do("press", "tab")
+
+    def switch_end(self):
+        # The corner fail-safe would otherwise leave Alt stuck down.
+        safe, self.gui.FAILSAFE = self.gui.FAILSAFE, False
+        try:
+            self.gui.keyUp("alt")
+        finally:
+            self.gui.FAILSAFE = safe
+
     drag = lambda self, dx, dy: self._do("moveRel", dx, dy)
 
     def mouse_up(self):
