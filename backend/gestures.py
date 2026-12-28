@@ -123,6 +123,12 @@ class Swipe:
 CLAP_APART = 2.0  # hand lengths between the palms before the hands count as apart
 CLAP_TOUCH = 1.0  # hand lengths between the palms that count as together
 CLAP_TIME = 0.7   # seconds to get from apart to together
+PINCH_CLOSE = 0.25  # hand lengths between thumb and index tips to grab
+PINCH_OPEN = 0.45   # and to let go; wider, so a shaky hand does not drop
+PINCH_HOLD = 0.25   # seconds before the mouse button goes down
+PINCH_GRACE = 0.2   # a lost pinch this short does not drop
+DIAMOND_PULL = 1.0  # hand lengths the palms must move apart from the diamond
+DIAMOND_TIME = 1.5  # seconds to do it after the diamond was last seen
 
 
 def _clap_gap(hands) -> float | None:
@@ -135,6 +141,46 @@ def _clap_gap(hands) -> float | None:
     size = max(sum(math.hypot((h[9].x - h[0].x) * 4 / 3, h[9].y - h[0].y) for h in hands) / 2, 0.001)
     (x1, y1), (x2, y2) = centre(hands[0]), centre(hands[1])
     return abs(x1 - x2) / size if abs(y1 - y2) <= size else None
+
+
+def _dist(a, b) -> float:
+    return math.hypot((a.x - b.x) * 4 / 3, a.y - b.y)
+
+
+def _palms(hands) -> tuple[float, float]:
+    """Distance between the two palms, and the hand length to measure it with."""
+    first, second = hands
+    return _dist(first[9], second[9]), max((_dist(first[9], first[0]) + _dist(second[9], second[0])) / 2, 0.001)
+
+
+def diamond(hands) -> bool:
+    """Both index tips touching, both thumb tips touching below them, the hands themselves apart."""
+    first, second = hands
+    gap, size = _palms(hands)
+    return (_dist(first[8], second[8]) < 0.5 * size and _dist(first[4], second[4]) < 0.5 * size
+            and (first[4].y + second[4].y - first[8].y - second[8].y) / 2 > 0.6 * size
+            and gap > CLAP_TOUCH * size
+            and all(_up(h, t, p) for h in hands for t, p in ((12, 10), (16, 14), (20, 18))))
+
+
+def pinch(lms, limit: float = PINCH_CLOSE) -> bool:
+    """Thumb and index tips touching, held out from the palm (in a fist they are curled in)."""
+    return (_dist(lms[4], lms[8]) < limit * _dist(lms[9], lms[0])
+            and _dist(lms[8], lms[0]) > 1.2 * _dist(lms[5], lms[0]))
+
+
+def youtube_fullscreen(press, user32=None) -> None:
+    """Press F, but only with YouTube in front, so nothing else gets a stray letter."""
+    import ctypes
+
+    if user32 is None:
+        if os.name != "nt":
+            return
+        user32 = ctypes.windll.user32
+    title = ctypes.create_unicode_buffer(512)
+    user32.GetWindowTextW(ctypes.c_void_p(user32.GetForegroundWindow()), title, 512)
+    if "youtube" in title.value.lower():
+        press("f")
 
 
 def _window_command(command: int, user32=None) -> None:
@@ -193,8 +239,12 @@ def gesture_name(hands) -> str:
     if not hands:
         return "No hand"
     if len(hands) == 2:
+        if diamond(hands):
+            return "Diamond: Pull Apart for Full Screen"
         return "Two Hands: Clap to Close Window"
     lms = hands[0]
+    if pinch(lms):
+        return "Pinch: Click and Drag"
     if len(hands) == 1 and two_down(lms):
         return "Two Fingers Down: Close Tab"
     if len(hands) == 1 and three_up(lms):
@@ -236,6 +286,11 @@ class GestureEngine:
         self.tab_closed = False  # one close per gesture: let go before the next
         self.down_seen = float("-inf")
         self.apart_at = float("-inf")  # when the two hands were last apart
+        self.diamond_at, self.diamond_gap = float("-inf"), 0.0
+        self.pinch_since = None
+        self.pinch_seen = float("-inf")
+        self.dragging = False
+        self.grip = (0.0, 0.0)  # where the hand was on the last drag frame
 
     def _hold(self, name, now, hold=0.7, cooldown=1.5) -> bool:
         if self.active != name:
@@ -246,9 +301,55 @@ class GestureEngine:
             return True
         return False
 
+    def release(self) -> None:
+        """Drop whatever is being dragged."""
+        self.pinch_since = None
+        if self.dragging:
+            self.dragging = False
+            self.actions.mouse_up()
+
+    def _pinch(self, hands, now) -> tuple[bool, str | None]:
+        """Returns (the pinch owns this frame, text to show)."""
+        limit = PINCH_OPEN if self.pinch_since is not None else PINCH_CLOSE
+        if len(hands) == 1 and pinch(hands[0], limit):
+            self.pinch_seen = now
+            knuckle = hands[0][5]  # steadier than the fingertips while they open and close
+            if self.pinch_since is None:
+                self.pinch_since, self.grip = now, (knuckle.x, knuckle.y)
+            if not self.dragging:
+                self.grip = (knuckle.x, knuckle.y)
+                if now - self.pinch_since < PINCH_HOLD:
+                    return True, None
+                self.dragging = True
+                self.actions.mouse_down()
+                return True, "Pinch: Grab"
+            dx, dy = ((new - old) / 0.6 * size / self.smoothening
+                      for new, old, size in zip((knuckle.x, knuckle.y), self.grip, self.screen))
+            if math.hypot(dx, dy) > 2:
+                self.actions.drag(round(dx), round(dy))
+                # Only the part that was moved is used up, so smoothing does not lose distance.
+                self.grip = tuple(old + (new - old) / self.smoothening
+                                  for new, old in zip((knuckle.x, knuckle.y), self.grip))
+            return True, None
+        if self.pinch_since is None:
+            return False, None
+        if len(hands) < 2 and now - self.pinch_seen <= PINCH_GRACE:
+            return True, None
+        dropped = self.dragging
+        self.release()
+        if dropped:  # the opening hand must not swipe a window away
+            self.two_hands_at = max(self.two_hands_at, now + 0.5)
+        return dropped, "Pinch: Drop" if dropped else None
+
     def update(self, hands: list, now: float | None = None) -> str | None:
         """hands: a list of landmark lists (one per hand). Returns text to show, if an action ran."""
         now = time.time() if now is None else now
+        pinching, text = self._pinch(hands, now)
+        if pinching:
+            self.prev_y = self.active = None
+            self.slider.reset()
+            self.swipe.reset()
+            return text
         down = len(hands) == 1 and two_down(hands[0])
         if down:
             self.down_seen = now
@@ -272,7 +373,7 @@ class GestureEngine:
             return None
         # A clap can show as one moving hand for a moment, so two hands block swiping.
         if len(hands) == 2:
-            self.two_hands_at = now
+            self.two_hands_at = max(self.two_hands_at, now)
         palm = (len(hands) == 1 and now - self.two_hands_at > SWIPE_TIME and all_five_up(hands[0]))
         direction = self.swipe.update(hands[0][9] if palm else None, now)
         if direction:
@@ -303,6 +404,17 @@ class GestureEngine:
             return None
         if len(hands) == 2:
             self.prev_y = self.active = None
+            apart, size = _palms(hands)
+            if diamond(hands):
+                self.diamond_at, self.diamond_gap, self.apart_at = now, apart, float("-inf")
+                return None
+            if now - self.diamond_at <= DIAMOND_TIME:  # pulling apart, so not a clap
+                if apart - self.diamond_gap >= DIAMOND_PULL * size:
+                    self.diamond_at = float("-inf")
+                    self.two_hands_at = now + 1.5  # lowering the hands must not swipe
+                    self.actions.fullscreen()
+                    return "Diamond: Full Screen"
+                return None
             gap = _clap_gap(hands)
             if gap is not None and gap > CLAP_APART:
                 self.apart_at = now
@@ -382,6 +494,17 @@ class Actions:
     hotkey = lambda self, *keys: self._do("hotkey", *keys)
     minimize = lambda self: minimize_window()
     maximize = lambda self: maximize_window()
+    fullscreen = lambda self: youtube_fullscreen(self.press)
+    mouse_down = lambda self: self._do("mouseDown")
+    drag = lambda self, dx, dy: self._do("moveRel", dx, dy)
+
+    def mouse_up(self):
+        # The corner fail-safe would otherwise leave the button stuck down.
+        safe, self.gui.FAILSAFE = self.gui.FAILSAFE, False
+        try:
+            self.gui.mouseUp()
+        finally:
+            self.gui.FAILSAFE = safe
     move_window = lambda self, direction: move_window(direction)
 
 
@@ -434,7 +557,7 @@ class Camera:
         self.thread, self.jpeg = None, None
 
     def _run(self, ready: threading.Event) -> None:
-        cap = landmarker = None
+        cap = landmarker = engine = None
         try:
             try:
                 import cv2
@@ -517,6 +640,8 @@ class Camera:
         except Exception:
             self.error = self.error or "The camera stopped unexpectedly."
         finally:
+            if engine is not None:
+                engine.release()  # the camera must not stop with the button held
             if cap is not None:
                 cap.release()
             if landmarker is not None:

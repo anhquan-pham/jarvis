@@ -167,3 +167,15 @@ def test_the_logo_spins_faster_and_glows_while_listening():
     assert logo.speed() == widget.LOGO_LISTENING_SPEED > widget.SPEEDS["listening"]
     lit = logo.grab().toImage()
     assert lit.pixelColor(42, 8).lightness() > idle.pixelColor(42, 8).lightness()
+
+
+def test_your_messages_sit_right_and_replies_left(panel):
+    from PySide6.QtCore import Qt
+
+    panel.send("hello")
+    for text in ("Hi", " there"):
+        panel.handle("message.delta", {"text": text})
+    blocks = [panel.log.document().findBlockByNumber(i) for i in range(panel.log.document().blockCount())]
+    assert [b.text() for b in blocks] == ["YOU: hello", "J.A.R.V.I.S: Hi there"]
+    assert blocks[0].blockFormat().alignment() & Qt.AlignRight
+    assert blocks[1].blockFormat().alignment() & Qt.AlignLeft

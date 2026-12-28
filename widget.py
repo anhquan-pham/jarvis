@@ -19,7 +19,8 @@ import wave
 from pathlib import Path
 
 from PySide6.QtCore import (QByteArray, QLockFile, QPoint, QRectF, QSettings, Qt, QTimer, QUrl, Signal)
-from PySide6.QtGui import QColor, QFont, QPainter, QPen, QRadialGradient
+from PySide6.QtGui import (QColor, QFont, QPainter, QPen, QRadialGradient, QTextBlockFormat, QTextCharFormat,
+                           QTextCursor)
 from PySide6.QtMultimedia import QAudioFormat, QAudioOutput, QMediaPlayer
 
 try:
@@ -28,7 +29,7 @@ except ImportError:
     QAudioBufferOutput = None
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkProxy, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu,
-                               QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
+                               QPlainTextEdit, QPushButton, QTextEdit, QVBoxLayout, QWidget)
 
 from backend.config import ROOT, load_settings
 
@@ -39,7 +40,7 @@ QFrame#panel { background:qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #05203a
 QLabel { color:#c9f8ff; }
 QLabel#title { font:600 13px "Orbitron","Segoe UI"; letter-spacing:4px; color:#8df5ff; }
 QLabel#status { font:10px "Orbitron","Segoe UI"; letter-spacing:2px; color:#5fb8cf; }
-QPlainTextEdit, QLineEdit, QComboBox { background:rgba(1,8,18,0.75); color:#d9fbff; border:1px solid #1d5f78;
+QPlainTextEdit, QTextEdit, QLineEdit, QComboBox { background:rgba(1,8,18,0.75); color:#d9fbff; border:1px solid #1d5f78;
     border-radius:8px; padding:6px; selection-background-color:#1b7f9c; }
 QLineEdit:focus { border:1px solid #58eaff; }
 QPushButton { background:rgba(11,67,89,0.55); color:#9ceeff; border:1px solid #2a86a0; border-radius:8px;
@@ -300,7 +301,7 @@ class Panel(QWidget):
         self.heard, self.quiet, self.loud = False, 0, 0
         self.wake_started, self.idle = False, 0
         self.card_shown, self.sent_message = 0.0, False
-        self.buffer, self.reply_text, self.spoken_turn, self.log_before = b"", "", False, ""
+        self.buffer, self.reply_text, self.spoken_turn, self.reply_start = b"", "", False, 0
 
         frame = QFrame(objectName="panel")
         outer = QVBoxLayout(self)
@@ -319,7 +320,7 @@ class Panel(QWidget):
         top.addWidget(hide)
         layout.addLayout(top)
 
-        self.log = QPlainTextEdit(readOnly=True)
+        self.log = QTextEdit(readOnly=True)
         self.log.setFixedHeight(260)
         layout.addWidget(self.log)
 
@@ -333,7 +334,7 @@ class Panel(QWidget):
         card.addWidget(self.card_title)
         card.addWidget(self.card_detail)
         row = QHBoxLayout()
-        self.approve_button = self._button(row, "Approve", lambda: self.decide(True))
+        self.approve_button = self._button(row, "Approve (Enter)", lambda: self.decide(True))
         self.task_button = self._button(row, "Approve for this task", lambda: self.decide(True, "task"))
         self.reject_button = self._button(row, "Reject", lambda: self.decide(False))
         card.addLayout(row)
@@ -377,7 +378,21 @@ class Panel(QWidget):
         return button
 
     def note(self, text: str):
-        self.log.appendPlainText(text + "\n")
+        """Add one message: yours on the right, everything else on the left."""
+        mine = text.startswith("YOU: ")
+        block = QTextBlockFormat()
+        block.setAlignment(Qt.AlignRight if mine else Qt.AlignLeft)
+        block.setLeftMargin(60 if mine else 0)
+        block.setRightMargin(0 if mine else 60)
+        block.setBottomMargin(10)
+        block.setBackground(QColor(73, 154, 177, 70) if mine else QColor(22, 109, 135, 35))
+        cursor = QTextCursor(self.log.document())
+        cursor.movePosition(QTextCursor.End)
+        if self.log.document().isEmpty():
+            cursor.setBlockFormat(block)
+        else:
+            cursor.insertBlock(block, QTextCharFormat())
+        cursor.insertText(text.replace("\n", "\u2028"))  # line breaks stay inside one message
         self.log.verticalScrollBar().setValue(self.log.verticalScrollBar().maximum())
 
     def post(self, path: str, body, content_type="application/json"):
@@ -409,7 +424,9 @@ class Panel(QWidget):
         if web_command(text):
             said = "Opening the web interface." if open_web() else "No web browser could be opened."
             return self.answer(said, spoken)
-        self.log_before, self.buffer, self.reply_text = self.log.toPlainText(), b"", ""
+        # Where the reply begins, so that it can be redrawn as it arrives.
+        self.reply_start = self.log.document().characterCount() - 1
+        self.buffer, self.reply_text = b"", ""
         self.spoken_turn, self.completed = spoken, False
         body = {"message": text, "provider": self.provider.currentText()}
         if self.conversation:
@@ -500,8 +517,11 @@ class Panel(QWidget):
             self.conversation = data["conversation_id"]
         elif name == "message.delta":
             self.reply_text += data["text"]
-            self.log.setPlainText(self.log_before + "\nJ.A.R.V.I.S: " + self.reply_text)
-            self.log.verticalScrollBar().setValue(self.log.verticalScrollBar().maximum())
+            cursor = QTextCursor(self.log.document())
+            cursor.movePosition(QTextCursor.End)
+            cursor.setPosition(self.reply_start, QTextCursor.KeepAnchor)
+            cursor.removeSelectedText()
+            self.note("J.A.R.V.I.S: " + self.reply_text)
         elif name == "approval.required":
             self.needs_you.emit()  # you have to see what you are approving
             self.approval = data["id"]
@@ -513,6 +533,9 @@ class Panel(QWidget):
             self.card.show()
             self.card_shown = time.monotonic()
             self.show()
+            # Enter only reaches the panel while it has the keyboard.
+            self.activateWindow()
+            self.input.setFocus()
             self.state.emit("approval")
             if self.audio:
                 self.ask_approval()
@@ -529,7 +552,6 @@ class Panel(QWidget):
             self.note("Error: " + data["message"])
         elif name == "message.completed":
             self.completed = True
-            self.log.appendPlainText("")
             if self.spoken_turn:
                 self.speak(self.reply_text)
 
