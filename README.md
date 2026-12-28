@@ -28,6 +28,7 @@ Built with Python, FastAPI, SQLite and plain HTML, CSS and JavaScript.
 | Switch model | Type `/models` to pick one, or `/local`, `/groq`, `/gemini` |
 | Talk | Click the voice button, pause to send, click again to stop |
 | Interrupt by voice | Talk over the reply, then give your command. Headphones work best. If JARVIS interrupts itself, raise `BARGE_LEVEL` in `frontend/app.js` |
+| Steps in an app | "Open File Explorer, go to D drive, then the jarvis folder", "Open LM Studio, go to the library and load a model" |
 | Close an app | "close Discord", then approve |
 | Approve | Press Enter, click, or in voice mode say "approve" or "reject" |
 | Ask about your screen | "What's on my screen?" or "Explain this error". Takes one screenshot of the main screen. Needs a vision model, or Gemini |

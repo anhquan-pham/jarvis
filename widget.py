@@ -19,8 +19,7 @@ import wave
 from pathlib import Path
 
 from PySide6.QtCore import (QByteArray, QLockFile, QPoint, QRectF, QSettings, Qt, QTimer, QUrl, Signal)
-from PySide6.QtGui import (QColor, QFont, QPainter, QPen, QRadialGradient, QTextBlockFormat, QTextCharFormat,
-                           QTextCursor)
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QPainter, QPen, QRadialGradient
 from PySide6.QtMultimedia import QAudioFormat, QAudioOutput, QMediaPlayer
 
 try:
@@ -29,19 +28,28 @@ except ImportError:
     QAudioBufferOutput = None
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkProxy, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu,
-                               QPlainTextEdit, QPushButton, QSizeGrip,
-                               QTextEdit, QVBoxLayout, QWidget)
+                               QPlainTextEdit, QPushButton, QScrollArea,
+                               QSizeGrip, QVBoxLayout, QWidget)
 
 from backend.config import ROOT, load_settings
 
 CYAN = QColor("#58eaff")
 STYLE = """
+QWidget { font-family:"Rajdhani","Segoe UI"; font-size:15px; font-weight:500; }
+QScrollArea, QWidget#messages { background:transparent; border:none; }
+QScrollBar:vertical { background:transparent; width:6px; margin:0; }
+QScrollBar::handle:vertical { background:#1d5f78; border-radius:3px; min-height:24px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }
+QLabel#mine { background:rgba(73,154,177,0.30); color:#d9fbff; border:1px solid #3a8ea6;
+    border-radius:12px; padding:6px 10px; }
+QLabel#theirs { background:rgba(22,109,135,0.20); color:#c0e9f0; border:1px solid #1d5f78;
+    border-radius:12px; padding:6px 10px; }
 QFrame#panel { background:qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #05203a, stop:1 #010a15);
     border:1px solid #3fc4e6; border-radius:16px; }
 QLabel { color:#c9f8ff; }
-QLabel#title { font:600 13px "Orbitron","Segoe UI"; letter-spacing:4px; color:#8df5ff; }
-QLabel#status { font:10px "Orbitron","Segoe UI"; letter-spacing:2px; color:#5fb8cf; }
-QPlainTextEdit, QTextEdit, QLineEdit, QComboBox { background:rgba(1,8,18,0.75); color:#d9fbff; border:1px solid #1d5f78;
+QLabel#title { font-family:"Orbitron","Segoe UI"; font-size:13px; font-weight:600; letter-spacing:4px; color:#8df5ff; }
+QLabel#status { font-family:"Orbitron","Segoe UI"; font-size:10px; letter-spacing:2px; color:#5fb8cf; }
+QPlainTextEdit, QLineEdit, QComboBox { background:rgba(1,8,18,0.75); color:#d9fbff; border:1px solid #1d5f78;
     border-radius:8px; padding:6px; selection-background-color:#1b7f9c; }
 QLineEdit:focus { border:1px solid #58eaff; }
 QPushButton { background:rgba(11,67,89,0.55); color:#9ceeff; border:1px solid #2a86a0; border-radius:8px;
@@ -307,6 +315,69 @@ def barge_level() -> float:
     return float(QSettings("JARVIS", "widget").value("barge_level", BARGE_LEVELS["Medium"]))
 
 
+def load_fonts():
+    """The fonts of the web page, shipped with the widget so it works offline."""
+    for font in sorted((ROOT / "assets" / "fonts").glob("*.ttf")):
+        QFontDatabase.addApplicationFont(str(font))
+
+
+def tidy(text: str) -> str:
+    """No empty space around a message, and never more than one blank line inside it."""
+    return re.sub(r"\n\s*\n(\s*\n)+", "\n\n", text.strip())
+
+
+class ChatLog(QScrollArea):
+    """The chat as rounded bubbles: yours on the right, JARVIS's on the left."""
+
+    def __init__(self):
+        super().__init__()
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.viewport().setStyleSheet("background:transparent;")
+        body = QWidget(objectName="messages")
+        self.rows = QVBoxLayout(body)
+        self.rows.setContentsMargins(0, 0, 4, 0)
+        self.rows.setSpacing(6)
+        self.rows.addStretch()
+        self.setWidget(body)
+        self.items: list[tuple[str, QLabel]] = []
+        self.verticalScrollBar().rangeChanged.connect(lambda _, end: self.verticalScrollBar().setValue(end))
+
+    def add(self, text: str):
+        mine = text.startswith("YOU: ")
+        shown = tidy(re.sub(r"^(YOU|J\.A\.R\.V\.I\.S): ", "", text))
+        label = QLabel(shown, objectName="mine" if mine else "theirs")
+        label.setTextFormat(Qt.PlainText)
+        label.setWordWrap(True)
+        label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.rows.addWidget(label, 0, Qt.AlignRight if mine else Qt.AlignLeft)
+        self.items.append((text, label))
+        self.fit(label)
+
+    def fit(self, label):
+        """As wide as its text needs, up to most of the chat."""
+        label.ensurePolished()
+        metrics = QFontMetrics(label.font())
+        longest = max(metrics.horizontalAdvance(line) for line in label.text().split("\n") or [""])
+        label.setFixedWidth(max(40, min(longest + 34, int(self.viewport().width() * 0.82))))
+        label.setFixedHeight(label.heightForWidth(label.width()))  # or wrapped lines get cut off
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        for _, label in self.items:
+            self.fit(label)
+
+    def remove_from(self, index: int):
+        for _, label in self.items[index:]:
+            self.rows.removeWidget(label)
+            label.hide()
+            label.deleteLater()
+        del self.items[index:]
+
+    def toPlainText(self) -> str:
+        return "\n".join(text for text, _ in self.items)
+
+
 class Panel(QWidget):
     """The small chat window."""
 
@@ -317,6 +388,7 @@ class Panel(QWidget):
     def __init__(self, port: int, token: str):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
+        load_fonts()
         self.setStyleSheet(STYLE)
         self.setMinimumWidth(340)
         self.base, self.token = f"http://127.0.0.1:{port}/api/v1", token
@@ -350,7 +422,7 @@ class Panel(QWidget):
         top.addWidget(hide)
         layout.addLayout(top)
 
-        self.log = QTextEdit(readOnly=True)
+        self.log = ChatLog()
         self.log.setMinimumHeight(100)
         layout.addWidget(self.log, 1)
 
@@ -419,22 +491,7 @@ class Panel(QWidget):
         return button
 
     def note(self, text: str):
-        """Add one message: yours on the right, everything else on the left."""
-        mine = text.startswith("YOU: ")
-        block = QTextBlockFormat()
-        block.setAlignment(Qt.AlignRight if mine else Qt.AlignLeft)
-        block.setLeftMargin(60 if mine else 0)
-        block.setRightMargin(0 if mine else 60)
-        block.setBottomMargin(10)
-        block.setBackground(QColor(73, 154, 177, 70) if mine else QColor(22, 109, 135, 35))
-        cursor = QTextCursor(self.log.document())
-        cursor.movePosition(QTextCursor.End)
-        if self.log.document().isEmpty():
-            cursor.setBlockFormat(block)
-        else:
-            cursor.insertBlock(block, QTextCharFormat())
-        cursor.insertText(text.replace("\n", "\u2028"))  # line breaks stay inside one message
-        self.log.verticalScrollBar().setValue(self.log.verticalScrollBar().maximum())
+        self.log.add(text)
 
     def post(self, path: str, body, content_type="application/json"):
         request = QNetworkRequest(QUrl(self.base + path))
@@ -466,7 +523,7 @@ class Panel(QWidget):
             said = "Opening the web interface." if open_web() else "No web browser could be opened."
             return self.answer(said, spoken)
         # Where the reply begins, so that it can be redrawn as it arrives.
-        self.reply_start = self.log.document().characterCount() - 1
+        self.reply_start = len(self.log.items)
         self.buffer, self.reply_text = b"", ""
         self.spoken_turn, self.completed = spoken, False
         self.said, self.said_length = 0, 0
@@ -559,11 +616,9 @@ class Panel(QWidget):
             self.conversation = data["conversation_id"]
         elif name == "message.delta":
             self.reply_text += data["text"]
-            cursor = QTextCursor(self.log.document())
-            cursor.movePosition(QTextCursor.End)
-            cursor.setPosition(self.reply_start, QTextCursor.KeepAnchor)
-            cursor.removeSelectedText()
-            self.note("J.A.R.V.I.S: " + self.reply_text)
+            self.log.remove_from(self.reply_start)
+            if self.reply_text.strip():
+                self.note("J.A.R.V.I.S: " + self.reply_text)
             self.say_reply()
         elif name == "approval.required":
             self.say_reply(final=True)

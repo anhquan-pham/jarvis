@@ -4,7 +4,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import tools
+from backend import main, tools
 from backend.config import Settings
 from backend.llm import LMStudio
 from backend.main import create_app
@@ -63,7 +63,7 @@ def test_search_results_cannot_open_things(tmp_path, monkeypatch):
 
 def test_loop_stops(tmp_path):
     body, seen = run_chat(tmp_path, [tool_call("nope", "{}")])
-    assert len(seen) == 8 and "tools" not in seen[-1] and "system.error" in body
+    assert len(seen) == main.MAX_ROUNDS and "tools" not in seen[-1] and "system.error" in body
 
 
 @pytest.mark.parametrize("url", [

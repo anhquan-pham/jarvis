@@ -14,10 +14,15 @@ from .workspace import Pending, check_visible
 # UI Automation must stay on one thread.
 _thread = ThreadPoolExecutor(max_workers=1)
 _current: dict | None = None  # the app read last: window, title, process, elements, descriptions
-MAX_ELEMENTS = 60
+MAX_ELEMENTS = 120
+OPEN_WAIT = 8  # seconds to wait for an app that was only just started
 MAX_TEXT = 1500
 KINDS = ("Button", "SplitButton", "CheckBox", "RadioButton", "ComboBox", "Edit", "Document",
-         "Hyperlink", "MenuItem", "TabItem", "ListItem", "TreeItem")
+         "Hyperlink", "MenuItem", "TabItem", "ListItem", "TreeItem", "DataItem")
+# Keys that move around without sending, deleting or confirming anything.
+SAFE_KEYS = {"escape": "{ESC}", "tab": "{TAB}", "up": "{UP}", "down": "{DOWN}", "left": "{LEFT}", "right": "{RIGHT}",
+             "page up": "{PGUP}", "page down": "{PGDN}", "home": "{HOME}", "end": "{END}", "back": "%{LEFT}",
+             "find": "^f", "address bar": "^l"}
 TEXT_KINDS = ("Edit", "Document")
 
 
@@ -113,7 +118,13 @@ def _kind(element) -> str:
 
 def _label(element) -> str:
     info = element.element_info
-    text = info.name or element.window_text() or info.automation_id or ""
+    text = info.name or element.window_text()
+    if not text:
+        try:
+            text = element.element_info.element.CurrentHelpText  # the tooltip of an icon-only button
+        except Exception:
+            text = ""
+    text = text or info.automation_id or ""
     return " ".join(text.split())[:80]
 
 
@@ -182,8 +193,22 @@ def app_read(name: str = "") -> str:
         windows = [w for w in _windows() if not _is_self(w[1])]
         if not name.strip():
             return "Open windows:\n" + "\n".join(f"- {t[:80]} ({stem(p)})" for _, t, p in windows[:40])
-        window, title, process = _pick(name, windows)[0]
-        return _snapshot(window, title, process)
+        # An app that was just opened needs a moment to show its window and buttons.
+        deadline = time.monotonic() + OPEN_WAIT
+        while True:
+            try:
+                window, title, process = _pick(name, windows)[0]
+                break
+            except ToolError:
+                if time.monotonic() >= deadline:
+                    raise
+            time.sleep(1)
+            windows = [w for w in _windows() if not _is_self(w[1])]
+        text = _snapshot(window, title, process)
+        if len(_current["elements"]) < 5:  # apps like LM Studio build their list on the first read
+            time.sleep(1.5)
+            text = _snapshot(window, title, process)
+        return text
 
     return _on_thread(go)
 
@@ -240,7 +265,35 @@ def _click(element) -> None:
 
 def app_click(ref: str) -> Pending:
     _check_ready()
-    return _prepare(ref, "Click", "", _click)
+
+    def act(element):
+        # In File Explorer one click only selects; a folder or file opens with two.
+        if stem(_current["process"]) == "explorer" and _kind(element) in ("ListItem", "DataItem"):
+            element.click_input(double=True)
+        else:
+            _click(element)
+
+    return _prepare(ref, "Click", "", act)
+
+
+def app_keys(key: str) -> str:
+    """Scroll or move around in the app read last."""
+    _check_ready()
+    name = " ".join(key.lower().split())
+    if name not in SAFE_KEYS:
+        raise ToolError("Use one of: " + ", ".join(SAFE_KEYS) + ".")
+    if _current is None:
+        raise ToolError("Use app_read first.")
+
+    def go():
+        from pywinauto import keyboard
+
+        _current["window"].set_focus()
+        keyboard.send_keys(SAFE_KEYS[name])
+        time.sleep(0.5)
+        return _reread()
+
+    return _on_thread(go)
 
 
 def _escape(text: str) -> str:

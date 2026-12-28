@@ -170,15 +170,16 @@ def test_the_logo_spins_faster_and_glows_while_listening():
 
 
 def test_your_messages_sit_right_and_replies_left(panel):
-    from PySide6.QtCore import Qt
-
     panel.send("hello")
-    for text in ("Hi", " there"):
+    for text in ("\n\nHi", " there\n\n\n\nBye\n"):
         panel.handle("message.delta", {"text": text})
-    blocks = [panel.log.document().findBlockByNumber(i) for i in range(panel.log.document().blockCount())]
-    assert [b.text() for b in blocks] == ["YOU: hello", "J.A.R.V.I.S: Hi there"]
-    assert blocks[0].blockFormat().alignment() & Qt.AlignRight
-    assert blocks[1].blockFormat().alignment() & Qt.AlignLeft
+    mine, theirs = [label for _, label in panel.log.items]
+    assert (mine.objectName(), mine.text()) == ("mine", "hello")
+    assert (theirs.objectName(), theirs.text()) == ("theirs", "Hi there\n\nBye")
+    panel.resize(500, 500)
+    panel.show()
+    app.processEvents()
+    assert mine.geometry().right() > theirs.geometry().right() and theirs.x() < mine.x()
 
 
 def test_speech_starts_before_the_reply_ends(panel):

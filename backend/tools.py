@@ -244,6 +244,8 @@ FILE_TOOLS = {
                   {"ref": "Element number"}, None),
     "app_type": (appcontrol.app_type, "Type into a numbered field of the app last read with app_read. The user must approve unless the app is allowed.",
                  {"ref": "Element number", "text": "Text to type", "submit": "yes to press Enter"}, ["ref", "text"]),
+    "app_keys": (appcontrol.app_keys, "Scroll or move around in the app last read with app_read, for example when the item is not in the list yet.",
+                 {"key": "page down, page up, up, down, left, right, home, end, tab, escape, back, find or address bar"}, None),
     "remember": (memory.remember, "Save a short note about the user. Only when the user asks you to remember something.",
                  {"note": "The fact to save, as a short sentence"}, None),
     "forget": (memory.forget, "Delete a saved note.", {"match": "Words from the note to delete"}, None),
@@ -270,7 +272,7 @@ SCHEMAS += [_schema(n, d, f, r) for n, (_, d, f, r) in FILE_TOOLS.items()]
 NETWORK = ("open_url", "web_search", "open_app")
 PRIVATE = ("see_screen", "search_chats", "list_memory", "find_files", "list_tabs", "read_page", "list_files", "read_file", "run_command", "get_deadlines", "mark_assignment",
            "browser_open", "browser_read", "browser_click", "browser_type",
-           "app_read", "app_click", "app_type")
+           "app_read", "app_click", "app_type", "app_keys")
 
 
 BROWSER_TOOLS = ("browser_open", "browser_read", "browser_click", "browser_type")
