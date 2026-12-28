@@ -29,7 +29,8 @@ except ImportError:
     QAudioBufferOutput = None
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkProxy, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu,
-                               QPlainTextEdit, QPushButton, QTextEdit, QVBoxLayout, QWidget)
+                               QPlainTextEdit, QPushButton, QSizeGrip,
+                               QTextEdit, QVBoxLayout, QWidget)
 
 from backend.config import ROOT, load_settings
 
@@ -51,7 +52,10 @@ QPushButton:disabled { color:#4c8ca3; }
 # An Enter pressed just as the approval card appears was meant for something else.
 ENTER_DELAY = 0.8
 # Voice mode limits. A tick is 100 ms.
-QUIET_TICKS, MAX_TICKS, PREROLL_TICKS = 13, 300, 5
+QUIET_TICKS, MAX_TICKS, PREROLL_TICKS = 8, 300, 5
+# The floating logo can be resized with the mouse wheel.
+LOGO_SIZE, LOGO_MIN, LOGO_MAX = 84, 56, 200
+PANEL_SIZE = (380, 460)
 # Talking over JARVIS stops it: this many loud ticks out of the last few.
 BARGE_TICKS, BARGE_WINDOW = 3, 8
 # Voice started by "Hey Jarvis" switches itself off after this much quiet.
@@ -120,6 +124,16 @@ def to_wav(pcm: bytes, rate: int, channels: int) -> bytes:
 def loudness(pcm: bytes) -> float:
     samples = array.array("h", pcm[: len(pcm) // 2 * 2])
     return (sum(s * s for s in samples) / len(samples)) ** 0.5 / 32768 if samples else 0.0
+
+
+def sentence_end(text: str, final: bool) -> int:
+    """How much of the unspoken text is ready to be read out: whole sentences, never half a code block."""
+    if final:
+        return len(text)
+    if text.count("```") % 2:
+        return 0
+    end = max((found.end() for found in re.finditer(r"[.!?:](?=\s)|\n", text)), default=0)
+    return end if end >= 25 else 0
 
 
 def paint_reactor(p: QPainter, size: float, state: str, phase: float, level: float):
@@ -212,10 +226,23 @@ class Logo(Reactor):
     moved = Signal()
 
     def __init__(self):
-        super().__init__(84, None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        size = int(QSettings("JARVIS", "widget").value("logo_size", LOGO_SIZE))
+        super().__init__(min(max(size, LOGO_MIN), LOGO_MAX), None,
+                         Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setToolTip("J.A.R.V.I.S: click to chat, drag to move, right-click for options")
+        self.setToolTip("J.A.R.V.I.S: click to chat, drag to move, scroll to resize, right-click for options")
         self.press = None
+
+    def wheelEvent(self, e):
+        step = 8 if e.angleDelta().y() > 0 else -8 if e.angleDelta().y() < 0 else 0
+        size = min(max(self.width() + step, LOGO_MIN), LOGO_MAX)
+        if size == self.width():
+            return
+        centre = self.geometry().center()
+        self.setFixedSize(size, size)
+        self.move(centre - QPoint(size // 2, size // 2))
+        QSettings("JARVIS", "widget").setValue("logo_size", size)
+        self.moved.emit()
 
     def speed(self) -> float:
         return LOGO_LISTENING_SPEED if self.state == "listening" else super().speed()
@@ -228,6 +255,7 @@ class Logo(Reactor):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setCompositionMode(QPainter.CompositionMode_Plus)
+        p.scale(self.width() / 84, self.width() / 84)
         glow = QRadialGradient(42, 42, 42)
         for at, alpha in ((0, 150), (0.5, 60), (0.85, 90), (1, 0)):
             colour = QColor(CYAN)
@@ -290,7 +318,7 @@ class Panel(QWidget):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setStyleSheet(STYLE)
-        self.setFixedWidth(380)
+        self.setMinimumWidth(340)
         self.base, self.token = f"http://127.0.0.1:{port}/api/v1", token
         self.net = QNetworkAccessManager(self)
         self.net.setProxy(QNetworkProxy(QNetworkProxy.NoProxy))  # local traffic only
@@ -302,6 +330,8 @@ class Panel(QWidget):
         self.wake_started, self.idle = False, 0
         self.card_shown, self.sent_message = 0.0, False
         self.buffer, self.reply_text, self.spoken_turn, self.reply_start = b"", "", False, 0
+        # Speech waiting to be played, in order, and how much of the reply has been queued.
+        self.queue, self.said, self.said_length = [], 0, 0
 
         frame = QFrame(objectName="panel")
         outer = QVBoxLayout(self)
@@ -321,8 +351,8 @@ class Panel(QWidget):
         layout.addLayout(top)
 
         self.log = QTextEdit(readOnly=True)
-        self.log.setFixedHeight(260)
-        layout.addWidget(self.log)
+        self.log.setMinimumHeight(100)
+        layout.addWidget(self.log, 1)
 
         self.card = QFrame()
         card = QVBoxLayout(self.card)
@@ -355,6 +385,13 @@ class Panel(QWidget):
         self.voice_button.clicked.connect(self.toggle_voice)
         bottom.addWidget(self.voice_button)
         layout.addLayout(bottom)
+        # Drag this corner to resize the chat. It is on the left, away from the logo.
+        grip = QSizeGrip(frame)
+        grip.setToolTip("Drag to resize")
+        grip.setFixedSize(14, 14)
+        layout.addWidget(grip, 0, Qt.AlignLeft | Qt.AlignBottom)
+        saved = QSettings("JARVIS", "widget").value("panel_size")
+        self.resize(*(int(n) for n in (saved or PANEL_SIZE)))
         self.state.connect(lambda state: setattr(self.voice_button, "state", state))
         self.level.connect(lambda level: setattr(self.voice_button, "level", level))
 
@@ -369,6 +406,10 @@ class Panel(QWidget):
         self.player.errorOccurred.connect(lambda *_: self.spoken_done())
         self.recording = QTimer(self)
         self.recording.timeout.connect(self.voice_tick)
+
+    def hideEvent(self, e):
+        QSettings("JARVIS", "widget").setValue("panel_size", [self.width(), self.height()])
+        super().hideEvent(e)
 
     def _button(self, row, text, action):
         button = QPushButton(text)
@@ -428,6 +469,7 @@ class Panel(QWidget):
         self.reply_start = self.log.document().characterCount() - 1
         self.buffer, self.reply_text = b"", ""
         self.spoken_turn, self.completed = spoken, False
+        self.said, self.said_length = 0, 0
         body = {"message": text, "provider": self.provider.currentText()}
         if self.conversation:
             body["conversation_id"] = self.conversation
@@ -522,7 +564,9 @@ class Panel(QWidget):
             cursor.setPosition(self.reply_start, QTextCursor.KeepAnchor)
             cursor.removeSelectedText()
             self.note("J.A.R.V.I.S: " + self.reply_text)
+            self.say_reply()
         elif name == "approval.required":
+            self.say_reply(final=True)
             self.needs_you.emit()  # you have to see what you are approving
             self.approval = data["id"]
             self.card_title.setText("Waiting for your approval: " + data["title"])
@@ -543,6 +587,7 @@ class Panel(QWidget):
             self.close_card()
             if self.audio:
                 self.turn += 1  # drops the spoken prompt and any answer still being transcribed
+                self.queue, self.fetching, self.phase = [], False, "wait"
                 self.player.stop()
                 self.phase, self.recent = "wait", []
                 self.status.setText("THINKING")
@@ -552,8 +597,7 @@ class Panel(QWidget):
             self.note("Error: " + data["message"])
         elif name == "message.completed":
             self.completed = True
-            if self.spoken_turn:
-                self.speak(self.reply_text)
+            self.say_reply(final=True)
 
     def finished(self, reply):
         reply.deleteLater()
@@ -570,7 +614,7 @@ class Panel(QWidget):
         self.stream = None
         self.close_card()
         self.state.emit("idle")
-        if self.audio and not self.fetching and self.phase in ("wait", "approval"):
+        if self.audio and not self.fetching and not self.queue and self.phase in ("wait", "approval"):
             self.listen()
 
     def decide(self, approved: bool, scope: str = "once"):
@@ -592,12 +636,13 @@ class Panel(QWidget):
     def close_card(self):
         self.approval = None
         self.card.hide()
-        self.adjustSize()
 
     def stop(self, quiet: bool = False):
         """Stop speaking and drop the current reply. A waiting approval counts as no."""
         self.turn += 1
-        self.fetching = False
+        self.fetching, self.queue = False, []
+        if self.phase == "speak":
+            self.phase = "wait"
         self.player.stop()
         self.level.emit(0.0)
         reply, self.stream = self.stream, None
@@ -728,8 +773,8 @@ class Panel(QWidget):
         reply.finished.connect(done)
 
     def ask_approval(self):
-        self.turn += 1
-        self.phase = "wait"
+        if self.phase != "speak":  # otherwise the prompt follows what is being said
+            self.phase = "wait"
         self.status.setText("WAITING FOR APPROVAL")
         self.speak("Waiting for your approval.", prompt=True)
 
@@ -763,8 +808,24 @@ class Panel(QWidget):
             self.status.setText("LISTENING")
             self.state.emit("listening")
 
+    def say_reply(self, final: bool = False):
+        """Queue the sentences of the reply that are ready, so speech starts before the reply ends."""
+        if not (self.spoken_turn and self.audio):
+            return
+        end = sentence_end(self.reply_text[self.said:], final)
+        if not end:
+            return
+        text = self.reply_text[self.said:self.said + end].strip()
+        self.said += end
+        text = text[:1500 - self.said_length]  # long replies are not read out to the end
+        if any(c.isalnum() for c in text):
+            self.said_length += len(text)
+            self.speak(text)
+
     def speak(self, text: str, prompt: bool = False):
         turn = self.turn
+        item = {"audio": None, "prompt": prompt}
+        self.queue.append(item)
         self.fetching = True
         reply = self.post("/voice/speak", {"text": text[:20000]})
 
@@ -774,18 +835,41 @@ class Panel(QWidget):
             # A newer message, an interruption or voice off makes this speech out of date.
             if turn != self.turn or not self.audio:
                 return
-            self.fetching = False
-            if reply.error() != QNetworkReply.NoError or not audio:
+            if reply.error() != QNetworkReply.NoError:
                 self.note("Error: the reply could not be read aloud.")
-                return self.await_answer() if prompt else self.listen()
+                audio = b""
+            item["audio"] = audio
+            self.fetching = any(q["audio"] is None for q in self.queue)
+            self.play_next()
+
+        reply.finished.connect(done)
+
+    def play_next(self):
+        """Play the next sentence, if it has arrived and nothing is playing."""
+        if not self.audio or self.phase in ("speak", "listen", "approval", "settle"):
+            return
+        while self.queue and self.queue[0]["audio"] is not None:
+            audio = self.queue.pop(0)["audio"]
+            if not audio:
+                continue
             path = Path(tempfile.gettempdir()) / "jarvis_widget_reply.mp3"
             self.player.setSource(QUrl())  # releases the previous file
             path.write_bytes(audio)
             self.player.setSource(QUrl.fromLocalFile(str(path)))
             self.phase, self.recent = "speak", []
-            self.player.play()
+            return self.player.play()
+        if not self.queue:
+            self.after_speech()
 
-        reply.finished.connect(done)
+    def after_speech(self):
+        """Everything queued was said: wait for more of the reply, for yes or no, or listen."""
+        if self.approval:
+            self.await_answer()
+        elif self.stream and not self.completed:
+            self.phase = "wait"
+            self.state.emit("busy")
+        else:
+            self.listen()
 
     def voice_level(self, buffer):
         data = bytes(buffer.constData())
@@ -800,12 +884,10 @@ class Panel(QWidget):
         self.level.emit(min(1.0, level * 5))
 
     def spoken_done(self):
-        """The reply has been read out: listen again, or wait for yes or no."""
+        """One sentence has been played: go on to the next one."""
         if self.audio and self.phase == "speak":
-            if self.approval:
-                self.await_answer()
-            else:
-                self.listen()
+            self.phase = "wait"
+            QTimer.singleShot(0, self.play_next)  # not from inside the player's own signal
 
     def playback_changed(self, state):
         if state == QMediaPlayer.PlayingState:
@@ -835,7 +917,6 @@ class Panel(QWidget):
 def place(logo: Logo, panel: Panel):
     """Put the chat next to the logo, kept on screen."""
     screen = (logo.screen() or QApplication.primaryScreen()).availableGeometry()
-    panel.adjustSize()
     x = logo.x() - panel.width() - 8
     if x < screen.left():
         x = logo.x() + logo.width() + 8
@@ -907,7 +988,7 @@ def main():
     panel.needs_you.connect(lambda: None if panel.isVisible() else toggle())
     panel.watch_wake()
     screen = app.primaryScreen().availableGeometry()
-    logo.move(screen.right() - 110, screen.bottom() - 110)
+    logo.move(screen.right() - logo.width() - 26, screen.top() + 26)
     logo.show()
     app.exec()
 

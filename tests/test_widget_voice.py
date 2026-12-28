@@ -179,3 +179,36 @@ def test_your_messages_sit_right_and_replies_left(panel):
     assert [b.text() for b in blocks] == ["YOU: hello", "J.A.R.V.I.S: Hi there"]
     assert blocks[0].blockFormat().alignment() & Qt.AlignRight
     assert blocks[1].blockFormat().alignment() & Qt.AlignLeft
+
+
+def test_speech_starts_before_the_reply_ends(panel):
+    panel.phase, panel.spoken_turn, panel.completed, panel.stream = "wait", True, False, object()
+    panel.handle("message.delta", {"text": "This is the first full sentence. And the"})
+    assert panel.posted == ["/voice/speak"]
+    panel.handle("message.delta", {"text": " second one"})
+    assert len(panel.posted) == 1
+    panel.completed = True
+    panel.handle("message.completed", {})
+    assert len(panel.posted) == 2 and len(panel.queue) == 2
+    panel.stream = None
+
+
+def test_only_whole_sentences_and_code_blocks_are_read():
+    assert widget.sentence_end("Short. ", False) == 0
+    assert widget.sentence_end("Version 3.14 is what you have", False) == 0
+    assert widget.sentence_end("Here is the code you wanted:\n```\nx = 1. \n", False) == 0
+    assert widget.sentence_end("half", True) == 4
+
+
+def test_the_widget_can_be_resized(panel, monkeypatch):
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QWheelEvent
+
+    monkeypatch.setattr(widget.QSettings, "setValue", lambda *a: None)
+    logo = widget.Logo()
+    before = logo.width()
+    logo.wheelEvent(QWheelEvent(QPointF(5, 5), QPointF(5, 5), QPoint(), QPoint(0, 120),
+                                Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False))
+    assert logo.width() == min(before + 8, widget.LOGO_MAX)
+    panel.resize(500, 600)
+    assert (panel.width(), panel.height()) == (500, 600)

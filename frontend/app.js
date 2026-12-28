@@ -82,6 +82,39 @@ function approvalCard(request){
 function resolveCard(result){const card=$('approval-'+result.id);if(!card)return;card.querySelector('small').textContent='REQUEST '+result.decision.toUpperCase();card.querySelector('.approval-actions').remove();activity('Request '+result.decision)}
 function finishState(state){document.body.classList.remove('thinking','speaking');$('core-state').textContent=state;$('speed').textContent='STANDBY'}
 let running=null,controller=null;
+// How much of the unspoken text is ready to be read out: whole sentences, never half a code block.
+function sentenceEnd(text,final){
+  if(final)return text.length;
+  if(text.split('```').length%2===0)return 0;
+  let end=0;for(const found of text.matchAll(/[.!?:](?=\s)|\n/g))end=found.index+1;
+  return end>=25?end:0;
+}
+// Reads a reply aloud sentence by sentence while the rest is still arriving.
+function speaker(session){
+  let used=0,total=0,failed=null,chain=Promise.resolve();
+  const alive=()=>voice===session&&!session.interrupted;
+  async function play(request){
+    const response=await request;if(!alive())return;
+    if(!response.ok)throw new Error((await response.json()).error||'Speech failed');
+    const blob=await response.blob();if(!blob.size||!alive())return;
+    const url=URL.createObjectURL(blob);
+    voiceState('SPEAKING','RESPONDING','speaking');
+    await new Promise(done=>{session.skip=done;showStop();session.player.src=url;session.player.onended=session.player.onerror=done;session.player.play().catch(done)});
+    session.skip=null;showStop();URL.revokeObjectURL(url);
+  }
+  return{
+    feed(reply,final){
+      const end=sentenceEnd(reply.slice(used),final);if(!end)return;
+      let text=spoken(reply.slice(used,used+end)).trim();used+=end;
+      if(!alive()||total>=1500||!/[\p{L}\p{N}]/u.test(text))return;
+      text=text.slice(0,1500-total);total+=text.length;
+      const request=api('/voice/speak',{method:'POST',body:JSON.stringify({text})});
+      request.catch(()=>{});  // reported when its turn to play comes
+      chain=chain.then(()=>play(request)).catch(error=>{failed=failed||error});
+    },
+    async done(){await chain;if(failed)throw failed}
+  };
+}
 function showStop(){const on=busy||!!(voice&&voice.skip);document.querySelectorAll('.stop-btn').forEach(b=>b.hidden=!on)}
 function interrupt(){
   if(controller)controller.abort();
@@ -234,9 +267,9 @@ async function reply_to(text){
       for(const block of blocks){
         const [eventLine,dataLine]=block.split('\n');const type=eventLine.slice(7),data=JSON.parse(dataLine.slice(6));
         if(type==='message.started')conversationId=data.conversation_id;
-        if(type==='message.delta'){reply+=data.text;renderMarkdown(output,reply);$('messages').append(output.parentElement);document.body.classList.remove('thinking');document.body.classList.add('speaking');$('core-state').textContent='RESPONDING';$('messages').scrollTop=$('messages').scrollHeight}
+        if(type==='message.delta'){reply+=data.text;renderMarkdown(output,reply);voice?.speech?.feed(reply);$('messages').append(output.parentElement);document.body.classList.remove('thinking');document.body.classList.add('speaking');$('core-state').textContent='RESPONDING';$('messages').scrollTop=$('messages').scrollHeight}
         if(type==='message.completed'){done=true;speed=data.speed}
-        if(type==='approval.required'){openChat();approvalCard(data);$('core-state').textContent='AWAITING APPROVAL';if(voice)voiceApproval(voice,data.id)}
+        if(type==='approval.required'){openChat();approvalCard(data);$('core-state').textContent='AWAITING APPROVAL';voice?.speech?.feed(reply,true);if(voice)voiceApproval(voice,data.id)}
         if(type==='approval.resolved')resolveCard(data);
         if(type==='action.auto')activity('Allowed: '+data.title);
         if(type==='tool.started'){processRow('AGENT LINK',true);activity('Running '+data.tool.replace('_',' '));$('core-state').textContent='EXECUTING';document.body.classList.remove('speaking');document.body.classList.add('thinking')}
@@ -377,7 +410,7 @@ function listen(session){
     if(loud>=2||(lastSound&&level>limit))lastSound=now;
     preview();
     // Stop after a pause, after 30 seconds, or restart if nothing was said.
-    if((lastSound&&now-lastSound>1200)||now-started>(lastSound?30000:8000))recorder.stop();
+    if((lastSound&&now-lastSound>800)||now-started>(lastSound?30000:8000))recorder.stop();
   },50);
 }
 function resume(session){session.handling=false;clearInterval(session.watch);if(session.bargedIn){session.bargedIn=false;listenWhenQuiet(session)}else listen(session)}
@@ -410,6 +443,7 @@ async function voiceApproval(session,id){
   const card=$('approval-'+id),waiting=()=>voice===session&&!!card.querySelector('.approval-actions');
   discardRecording(session);
   try{
+    await session.speech?.done().catch(()=>{});  // finish what was being said first
     voiceState('WAITING FOR APPROVAL','AWAITING APPROVAL','thinking');
     const response=await api('/voice/speak',{method:'POST',body:JSON.stringify({text:'Waiting for your approval.'})});
     if(response.ok&&waiting()){
@@ -440,29 +474,22 @@ async function voiceApproval(session,id){
   const resolved=setInterval(()=>{if(voice!==session)return clearInterval(resolved);if(!waiting()){clearInterval(resolved);if(!session.handling)listen(session)}},100);
 }
 async function handleSpeech(session,audio,heard){
-  session.handling=true;
+  session.handling=true;session.speech=null;
   try{
     voiceState('TRANSCRIBING','TRANSCRIBING','thinking');
-    let response;
     const text=(await heard)??await transcribeAudio(audio);
     showLive('');
     if(voice!==session)return;
     if(stopCommand(text))return stopVoice('Voice off');
     if(text){
       voiceState('THINKING','PROCESSING','thinking');session.interrupted=false;session.bargedIn=false;watchForSpeech(session);
+      session.speech=speaker(session);
       const reply=await send(text);
       if(voice!==session)return;
-      if(reply&&!session.interrupted){
-        response=await api('/voice/speak',{method:'POST',body:JSON.stringify({text:spoken(reply).slice(0,20000)})});
-        if(!response.ok)throw new Error((await response.json()).error||'Speech failed');
-        const url=URL.createObjectURL(await response.blob());
-        if(voice!==session)return;
-        if(session.interrupted){URL.revokeObjectURL(url);return resume(session)}
-        voiceState('SPEAKING','RESPONDING','speaking');
-        await new Promise(done=>{session.skip=done;showStop();session.player.src=url;session.player.onended=session.player.onerror=done;session.player.play().catch(done)});
-        session.skip=null;showStop();
-        URL.revokeObjectURL(url);
-      }
+      if(reply&&!session.interrupted)session.speech.feed(reply,true);
+      await session.speech.done();
+      session.speech=null;
+      if(voice!==session)return;
     }
     resume(session);
   }catch(error){clearInterval(session.watch);if(voice===session){stopVoice('Voice error');openChat();addMessage('Voice error: '+error.message,'assistant')}}
