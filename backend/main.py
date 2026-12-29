@@ -36,6 +36,8 @@ SYSTEM_PROMPT = (
     "browser and are only available when the user says 'use your browser'. "
     "To click or type in any app that is open on this PC, call app_read, then app_click or app_type "
     "with the element number. This works for every open app, not only the ones listed above. "
+    "For a website already open in the user's Chrome, such as opening one of their chats, use read_page, "
+    "then page_click or page_type, not app_read. "
     "Each click or key returns the new view. For a request with several steps, do them one after "
     "another until all are done, and do not ask between steps. "
     "The app asks the user when needed, so just call the tool. "
