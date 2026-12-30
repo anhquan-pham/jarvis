@@ -64,6 +64,7 @@ QUIET_TICKS, MAX_TICKS, PREROLL_TICKS = 8, 300, 5
 # The floating logo can be resized with the mouse wheel.
 LOGO_SIZE, LOGO_MIN, LOGO_MAX = 84, 56, 200
 PANEL_SIZE = (380, 460)
+REDRAW_MS = 60  # how often a reply that is still arriving is redrawn
 # Talking over JARVIS stops it: this many loud ticks out of the last few.
 BARGE_TICKS, BARGE_WINDOW = 3, 8
 # Voice started by "Hey Jarvis" switches itself off after this much quiet.
@@ -354,6 +355,16 @@ class ChatLog(QScrollArea):
         self.items.append((text, label))
         self.fit(label)
 
+    def update_bubble(self, label, text: str) -> bool:
+        """Change a bubble's text where it is, so the chat does not jump. False if it is gone."""
+        for index, (_, item) in enumerate(self.items):
+            if item is label:
+                self.items[index] = (text, label)
+                label.setText(tidy(re.sub(r"^(YOU|J\.A\.R\.V\.I\.S): ", "", text)))
+                self.fit(label)
+                return True
+        return False
+
     def fit(self, label):
         """As wide as its text needs, up to most of the chat."""
         label.ensurePolished()
@@ -366,13 +377,6 @@ class ChatLog(QScrollArea):
         super().resizeEvent(e)
         for _, label in self.items:
             self.fit(label)
-
-    def remove_from(self, index: int):
-        for _, label in self.items[index:]:
-            self.rows.removeWidget(label)
-            label.hide()
-            label.deleteLater()
-        del self.items[index:]
 
     def toPlainText(self) -> str:
         return "\n".join(text for text, _ in self.items)
@@ -401,9 +405,15 @@ class Panel(QWidget):
         self.heard, self.quiet, self.loud = False, 0, 0
         self.wake_started, self.idle = False, 0
         self.card_shown, self.sent_message = 0.0, False
-        self.buffer, self.reply_text, self.spoken_turn, self.reply_start = b"", "", False, 0
+        self.buffer, self.reply_text, self.spoken_turn = b"", "", False
         # Speech waiting to be played, in order, and how much of the reply has been queued.
         self.queue, self.said, self.said_length = [], 0, 0
+        # The reply bubble is redrawn a few times a second, not once for every word.
+        self.bubble, self.pending = None, False
+        self.redraw = QTimer(self)
+        self.redraw.setSingleShot(True)
+        self.redraw.setInterval(REDRAW_MS)
+        self.redraw.timeout.connect(self.draw_pending)
 
         frame = QFrame(objectName="panel")
         outer = QVBoxLayout(self)
@@ -522,8 +532,8 @@ class Panel(QWidget):
         if web_command(text):
             said = "Opening the web interface." if open_web() else "No web browser could be opened."
             return self.answer(said, spoken)
-        # Where the reply begins, so that it can be redrawn as it arrives.
-        self.reply_start = len(self.log.items)
+        # A new reply gets its own bubble.
+        self.bubble, self.pending = None, False
         self.buffer, self.reply_text = b"", ""
         self.spoken_turn, self.completed = spoken, False
         self.said, self.said_length = 0, 0
@@ -616,11 +626,13 @@ class Panel(QWidget):
             self.conversation = data["conversation_id"]
         elif name == "message.delta":
             self.reply_text += data["text"]
-            self.log.remove_from(self.reply_start)
-            if self.reply_text.strip():
-                self.note("J.A.R.V.I.S: " + self.reply_text)
+            if self.redraw.isActive():
+                self.pending = True
+            else:
+                self.draw_reply()
             self.say_reply()
         elif name == "approval.required":
+            self.draw_pending()
             self.say_reply(final=True)
             self.needs_you.emit()  # you have to see what you are approving
             self.approval = data["id"]
@@ -648,16 +660,33 @@ class Panel(QWidget):
                 self.status.setText("THINKING")
             self.state.emit("busy")
         elif name == "system.error":
+            self.draw_pending()
             self.completed = True
             self.note("Error: " + data["message"])
         elif name == "message.completed":
+            self.draw_pending()
             self.completed = True
             self.say_reply(final=True)
+
+    def draw_reply(self):
+        self.pending = False
+        if not self.reply_text.strip():
+            return
+        text = "J.A.R.V.I.S: " + self.reply_text
+        if not self.log.update_bubble(self.bubble, text):
+            self.note(text)
+            self.bubble = self.log.items[-1][1]
+        self.redraw.start()
+
+    def draw_pending(self):
+        if self.pending:
+            self.draw_reply()
 
     def finished(self, reply):
         reply.deleteLater()
         if reply is not self.stream:
             return
+        self.draw_pending()
         status = reply.attribute(QNetworkRequest.HttpStatusCodeAttribute)
         if not self.completed:
             if status == 401:
@@ -694,6 +723,7 @@ class Panel(QWidget):
 
     def stop(self, quiet: bool = False):
         """Stop speaking and drop the current reply. A waiting approval counts as no."""
+        self.draw_pending()
         self.turn += 1
         self.fetching, self.queue = False, []
         if self.phase == "speak":

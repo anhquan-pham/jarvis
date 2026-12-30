@@ -173,6 +173,7 @@ def test_your_messages_sit_right_and_replies_left(panel):
     panel.send("hello")
     for text in ("\n\nHi", " there\n\n\n\nBye\n"):
         panel.handle("message.delta", {"text": text})
+    panel.handle("message.completed", {})  # shows any text still waiting to be drawn
     mine, theirs = [label for _, label in panel.log.items]
     assert (mine.objectName(), mine.text()) == ("mine", "hello")
     assert (theirs.objectName(), theirs.text()) == ("theirs", "Hi there\n\nBye")
@@ -180,6 +181,29 @@ def test_your_messages_sit_right_and_replies_left(panel):
     panel.show()
     app.processEvents()
     assert mine.geometry().right() > theirs.geometry().right() and theirs.x() < mine.x()
+
+
+def test_reply_grows_in_one_bubble_without_jumping(panel):
+    panel.resize(400, 320)
+    panel.show()
+    panel.send("hello")
+    bar, bubbles, ends = panel.log.verticalScrollBar(), set(), []
+    for number in range(40):
+        panel.handle("message.delta", {"text": f"Line {number} of a long reply.\n"})
+        panel.draw_pending()
+        app.processEvents()
+        bubbles.add(panel.log.items[-1][1])
+        ends.append(bar.maximum())
+    assert len(bubbles) == 1 and ends == sorted(ends) and bar.value() == bar.maximum()
+
+
+def test_words_arriving_together_are_drawn_once(panel):
+    panel.send("hello")
+    for word in ("One", " two", " three"):
+        panel.handle("message.delta", {"text": word})
+    assert panel.log.items[-1][1].text() == "One"
+    panel.redraw.timeout.emit()
+    assert panel.log.items[-1][1].text() == "One two three"
 
 
 def test_speech_starts_before_the_reply_ends(panel):
