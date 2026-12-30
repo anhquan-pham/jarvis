@@ -8,7 +8,7 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import appcontrol, assignments, browser, deadlines, files, memory, screen, tabs, trust, volume, workspace
+from . import appcontrol, assignments, browser, deadlines, files, gmail, memory, screen, tabs, trust, volume, workspace
 from .config import load_settings
 from .errors import ToolError
 
@@ -259,6 +259,13 @@ FILE_TOOLS = {
     "mark_assignment": (assignments.mark_assignment, "Mark a school assignment as done when the user says they finished or submitted it, so it is no longer listed or reminded.",
                         {"match": "Words from the assignment name, for example lab 2", "done": "yes, or no to put it back"}, ["match"]),
     "test_reminder": (assignments.test_reminder, "Send a test assignment reminder to Discord. Only when the user asks for a test.", {}, None),
+    "gmail_search": (gmail.gmail_search, "Search the user's Gmail. Returns up to 5 emails with their ids.",
+                     {"query": "Gmail search, for example is:unread or from:bob. Leave empty for the inbox"}, []),
+    "gmail_read": (gmail.gmail_read, "Read one email.", {"email_id": "id from gmail_search"}, None),
+    "gmail_send": (gmail.gmail_send, "Send an email from the user's Gmail. The user must approve.",
+                   {"to": "Email addresses, separated by commas", "subject": "Subject", "body": "Message text"}, None),
+    "gmail_trash": (gmail.gmail_trash, "Delete an email by moving it to Trash. The user must approve.",
+                    {"email_id": "id from gmail_search"}, None),
     "list_files": (workspace.list_files, "List a folder.", {"path": "Folder path, or . for the first allowed folder"}, []),
     "read_file": (workspace.read_file, "Read a text file.", {"path": PATH}, None),
     "edit_file": (workspace.edit_file, "Change part of a file. The user must approve.",
@@ -273,10 +280,16 @@ SCHEMAS = [_schema(n, d, {a: h}) for n, (_, a, d, h) in TOOLS.items()]
 SCHEMAS += [_schema(n, d, f, r) for n, (_, d, f, r) in FILE_TOOLS.items()]
 NETWORK = ("open_url", "web_search", "open_app")
 PRIVATE = ("see_screen", "search_chats", "list_memory", "find_files", "list_tabs", "read_page", "list_files", "read_file", "run_command", "get_deadlines", "mark_assignment",
+           "gmail_search", "gmail_read",
            "browser_open", "browser_read", "browser_click", "browser_type",
            "app_read", "app_click", "app_type", "app_keys")
 
 
+# Text written by other people, treated like web results.
+UNTRUSTED = ("web_search", "gmail_search", "gmail_read")
+# Mail tools load only when the message is about mail, or just after using them.
+GMAIL_TOOLS = ("gmail_search", "gmail_read", "gmail_send", "gmail_trash")
+GMAIL_PHRASE = re.compile(r"\b(e-?mails?|gmail|inbox|mails?)\b", re.I)
 BROWSER_TOOLS = ("browser_open", "browser_read", "browser_click", "browser_type")
 BROWSER_PHRASE = re.compile(r"\buse\s+your\s+browser\b", re.I)
 # A screenshot is only possible when the message is about the screen.
@@ -289,6 +302,8 @@ def allowed_tools(message: str, browser_open_now: bool) -> set[str]:
     names = set(TOOLS) | set(FILE_TOOLS)
     if not SCREEN_PHRASE.search(message):
         names.discard("see_screen")
+    if not (GMAIL_PHRASE.search(message) or gmail.active()):
+        names -= set(GMAIL_TOOLS)
     if BROWSER_PHRASE.search(message):
         return names - {"open_url"}  # so the page does not open in the user's own browser
     names.discard("browser_open")

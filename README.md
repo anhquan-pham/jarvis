@@ -69,6 +69,14 @@ Double-click **JARVIS** on the desktop. Click the floating logo to chat, drag it
 
 Then say "close YouTube" and approve. The extension can see your tab titles and addresses and talks only to JARVIS on this PC. Never share `extension/config.js`. Incognito tabs are not included.
 
+## Gmail (optional)
+1. At https://console.cloud.google.com create a project and turn on the **Gmail API**.
+2. Under **Google Auth Platform**, set the audience to **External** and add your address as a test user.
+3. Under **Clients**, create a **Desktop app** client, download the JSON and save it as `data/gmail_client.json`.
+4. Run `setup_gmail.py` with the project's Python and sign in.
+
+Then say "check my email". Sending and trashing ask first. While the app is in **Testing**, Google ends the sign-in after 7 days; run `setup_gmail.py` again.
+
 ## Safety and privacy
 - Only this PC can reach the backend, and requests need a secret token.
 - File changes, commands and browser clicks need your approval. No answer within 2 minutes means no.
