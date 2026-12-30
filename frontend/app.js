@@ -549,6 +549,25 @@ api('/wake').then(r=>r.json()).then(s=>{wakeOn=!!s.on;wakeUi()}).catch(()=>{});
 $('chat-toggle').addEventListener('click',()=>panel.classList.contains('open')?closeChat():openChat());
 document.querySelectorAll('.stop-btn').forEach(b=>b.addEventListener('click',interrupt));
 $('voice-btn').addEventListener('click',toggleVoice);$('chat-voice-btn').addEventListener('click',toggleVoice);
+// The user's instructions for how JARVIS answers.
+const instructionsBox=$('instructions');
+async function openInstructions(){
+  $('instructions-note').textContent='';$('instructions-save').disabled=true;instructionsBox.showModal();
+  try{const r=await api('/instructions');if(!r.ok)throw new Error();const saved=await r.json();
+    $('instructions-text').value=saved.text;$('instructions-cloud').checked=saved.cloud;$('instructions-save').disabled=false}
+  // Save stays off, so a failed load can never overwrite what is saved.
+  catch{$('instructions-note').textContent='Could not load. Is JARVIS running?'}
+}
+$('instructions-btn').addEventListener('click',openInstructions);
+$('instructions-close').addEventListener('click',()=>instructionsBox.close());
+// Enter and Escape in this box must not approve actions or stop replies.
+instructionsBox.addEventListener('keydown',e=>e.stopPropagation());
+$('instructions-form').addEventListener('submit',async e=>{
+  e.preventDefault();
+  try{const r=await api('/instructions',{method:'POST',body:JSON.stringify({text:$('instructions-text').value,cloud:$('instructions-cloud').checked})});
+    if(!r.ok)throw new Error();$('instructions-note').textContent='Saved'}
+  catch{$('instructions-note').textContent='Could not save.'}
+});
 function tick(){$('clock').textContent=stamp()}tick();setInterval(tick,1000);
 checkHealth();setInterval(()=>{if(!busy)checkHealth()},15000);
 window.addEventListener('hashchange',()=>{if(location.hash.includes('token='))location.reload()});

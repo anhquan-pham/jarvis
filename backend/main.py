@@ -15,7 +15,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, StrictBool
 
-from . import assignments, browser, gestures, hotkey, memory, my_reminders, routines, screen, tabs, telemetry, tools, trust, voice, wake, workspace
+from . import assignments, browser, gestures, hotkey, instructions, memory, my_reminders, routines, screen, tabs, telemetry, tools, trust, voice, wake, workspace
 from .approvals import Approvals
 from .config import ROOT, Settings, load_settings
 from .llm import LLMError, LMStudio
@@ -91,6 +91,11 @@ class WakeRequest(BaseModel):
     on: StrictBool
 
 
+class Instructions(BaseModel):
+    text: str = Field(max_length=instructions.MAX_TEXT)
+    cloud: StrictBool = False
+
+
 class SpeakRequest(BaseModel):
     text: str = Field(min_length=1, max_length=20000)
 
@@ -132,6 +137,7 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
     memory.configure(settings.data_dir / "jarvis.db")
     assignments.configure(settings.data_dir / "jarvis.db")
     my_reminders.configure(settings.data_dir / "jarvis.db")
+    instructions.configure(settings.data_dir / "instructions.json")
     trust.configure(settings.data_dir / "jarvis.db")
     approvals = approvals or Approvals()
     camera = camera or gestures.Camera()
@@ -181,6 +187,18 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
             return {"llm": True, "model": await pick_model(provider, model), "error": None}
         except LLMError as error:
             return {"llm": False, "model": None, "error": str(error)}
+
+    @app.get("/api/v1/instructions")
+    async def read_instructions():
+        return instructions.load()
+
+    @app.post("/api/v1/instructions")
+    async def save_instructions(request: Instructions):
+        try:
+            instructions.save(request.text, request.cloud)
+        except OSError:
+            return JSONResponse({"error": "The instructions could not be saved."}, status_code=500)
+        return instructions.load()
 
     @app.post("/api/v1/approvals/{key}")
     async def decide(key: str, decision: Decision):
@@ -350,6 +368,7 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
                         today=date.today().isoformat(), apps=", ".join(tools.load_apps()),
                         folders=folders,
                     )
+                    system += instructions.prompt_block(client.cloud)
                     if not client.cloud or settings.notes_to_cloud:
                         system += memory.prompt_block()
                     history = store.history(history_key)

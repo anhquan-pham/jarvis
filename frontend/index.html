@@ -85,7 +85,7 @@
   </footer>
 
   <aside class="chat-panel" id="chat-panel" aria-hidden="true">
-    <div class="chat-head"><div><span class="eyebrow">J.A.R.V.I.S / COMMUNICATION</span><h2>Conversation</h2></div><button id="close-chat" class="close-btn" aria-label="Close conversation">×</button></div>
+    <div class="chat-head"><div><span class="eyebrow">J.A.R.V.I.S / COMMUNICATION</span><h2>Conversation</h2></div><button type="button" id="instructions-btn" class="instructions-btn">INSTRUCTIONS</button><button id="close-chat" class="close-btn" aria-label="Close conversation">×</button></div>
     <div class="chat-status"><span class="status-dot"></span> <span id="channel">SECURE LOCAL CHANNEL</span> <span class="chat-model" id="chat-model">CHECKING LM STUDIO</span></div>
     <div class="messages" id="messages">
       <div class="message assistant"><small>J.A.R.V.I.S</small><p>Good evening. All interface systems are operational. I am awaiting your instructions.</p></div>
@@ -105,6 +105,15 @@
     <figcaption id="cam-caption">GESTURE CONTROL ACTIVE</figcaption>
   </figure>
   <button type="button" class="chat-toggle" id="chat-toggle" aria-expanded="false" aria-controls="chat-panel">‹ SHOW CHAT</button>
+  <dialog class="instructions" id="instructions" aria-labelledby="instructions-title">
+    <form id="instructions-form">
+      <h2 id="instructions-title">Instructions</h2>
+      <p>How J.A.R.V.I.S should answer you. Used from your next message. Approvals always stay on.</p>
+      <textarea id="instructions-text" maxlength="2000" rows="10" placeholder="For example: Keep answers short. Call me by my name."></textarea>
+      <label><input type="checkbox" id="instructions-cloud"> Also send to cloud models (Groq, Gemini)</label>
+      <div class="instructions-foot"><span id="instructions-note" role="status"></span><button type="button" id="instructions-close">CLOSE</button><button id="instructions-save">SAVE</button></div>
+    </form>
+  </dialog>
   <script src="app.js"></script>
 </body>
 </html>
