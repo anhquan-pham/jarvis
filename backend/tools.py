@@ -8,7 +8,7 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import appcontrol, assignments, browser, deadlines, files, gmail, memory, screen, tabs, trust, volume, workspace
+from . import appcontrol, assignments, browser, deadlines, files, gmail, memory, my_reminders, screen, tabs, trust, volume, workspace
 from .config import load_settings
 from .errors import ToolError
 
@@ -266,6 +266,10 @@ FILE_TOOLS = {
                    {"to": "Email addresses, separated by commas", "subject": "Subject", "body": "Message text"}, None),
     "gmail_trash": (gmail.gmail_trash, "Delete an email by moving it to Trash. The user must approve.",
                     {"email_id": "id from gmail_search"}, None),
+    "add_reminder": (my_reminders.add_reminder, "Remind the user later with a Discord message. Use for 'remind me', not for saving facts.",
+                     {"message": "What to remind about", "when": "Local time as YYYY-MM-DD HH:MM, 24-hour"}, None),
+    "list_reminders": (my_reminders.list_reminders, "Show the user's reminders that are still waiting.", {}, None),
+    "cancel_reminder": (my_reminders.cancel_reminder, "Cancel a reminder.", {"match": "Words from the reminder"}, None),
     "list_files": (workspace.list_files, "List a folder.", {"path": "Folder path, or . for the first allowed folder"}, []),
     "read_file": (workspace.read_file, "Read a text file.", {"path": PATH}, None),
     "edit_file": (workspace.edit_file, "Change part of a file. The user must approve.",
@@ -280,7 +284,7 @@ SCHEMAS = [_schema(n, d, {a: h}) for n, (_, a, d, h) in TOOLS.items()]
 SCHEMAS += [_schema(n, d, f, r) for n, (_, d, f, r) in FILE_TOOLS.items()]
 NETWORK = ("open_url", "web_search", "open_app")
 PRIVATE = ("see_screen", "search_chats", "list_memory", "find_files", "list_tabs", "read_page", "list_files", "read_file", "run_command", "get_deadlines", "mark_assignment",
-           "gmail_search", "gmail_read",
+           "gmail_search", "gmail_read", "list_reminders", "cancel_reminder",
            "browser_open", "browser_read", "browser_click", "browser_type",
            "app_read", "app_click", "app_type", "app_keys")
 
@@ -331,6 +335,8 @@ def run(name: str, arguments: str, after_search: bool, after_private: bool = Fal
         return False, "Blocked: notes cannot change after reading web or file content in the same message."
     if name in ("mark_assignment", "test_reminder") and after_search:
         return False, "Blocked: assignments and reminders cannot change after reading web results."
+    if name in ("add_reminder", "cancel_reminder") and after_search:
+        return False, "Blocked: reminders cannot change after reading web results or email."
     if name == "trust" and (after_search or after_private):
         return False, ("Blocked: sites and apps cannot be allowed after reading web, file or app content "
                        "in the same message. The user can ask again.")

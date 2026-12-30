@@ -15,7 +15,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, StrictBool
 
-from . import assignments, browser, gestures, hotkey, memory, routines, screen, tabs, telemetry, tools, trust, voice, wake, workspace
+from . import assignments, browser, gestures, hotkey, memory, my_reminders, routines, screen, tabs, telemetry, tools, trust, voice, wake, workspace
 from .approvals import Approvals
 from .config import ROOT, Settings, load_settings
 from .llm import LLMError, LMStudio
@@ -25,6 +25,7 @@ from .store import Store
 SYSTEM_PROMPT = (
     "You are J.A.R.V.I.S, a concise and capable personal assistant. "
     "Answer directly in plain language. Today is {today}. "
+    "When the user asks to be reminded, call add_reminder. If they give no time, ask for it. "
     "Use remember only when the user asks you to remember something. "
     "If the user mentions a clear, lasting fact about themselves without asking you to remember it, "
     "such as a weekly class, call suggest_note once and still answer them. Most messages have none. "
@@ -130,6 +131,7 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
     store = Store(settings.data_dir / "jarvis.db")
     memory.configure(settings.data_dir / "jarvis.db")
     assignments.configure(settings.data_dir / "jarvis.db")
+    my_reminders.configure(settings.data_dir / "jarvis.db")
     trust.configure(settings.data_dir / "jarvis.db")
     approvals = approvals or Approvals()
     camera = camera or gestures.Camera()
@@ -194,6 +196,9 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
         watcher = assignments.Watcher()
         app.on_event("startup")(watcher.start)
         app.on_event("shutdown")(watcher.stop)
+        own = my_reminders.Watcher()
+        app.on_event("startup")(own.start)
+        app.on_event("shutdown")(own.stop)
 
     @app.on_event("startup")
     async def start_wake_word():
@@ -347,9 +352,12 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
                     )
                     if not client.cloud or settings.notes_to_cloud:
                         system += memory.prompt_block()
+                    history = store.history(history_key)
+                    recent = [m["content"] for m in history[-4:]]
+                    system += my_reminders.time_note([*recent, request.message])
                     messages = [
                         {"role": "system", "content": system},
-                        *store.history(history_key),
+                        *history,
                         {"role": "user", "content": request.message},
                     ]
                     searched = private = looked = suggested = False

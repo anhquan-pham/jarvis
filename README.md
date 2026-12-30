@@ -44,6 +44,7 @@ Built with Python, FastAPI, SQLite and plain HTML, CSS and JavaScript.
 | Close a window (Alt + F4) | Camera on, clap your hands once |
 | Play or pause | Camera on, hold a thumbs up for about a second. Lower the hand before the next one |
 | Night routine | Say or type "good night". The PC turns off 2 minutes later. Say "cancel shutdown" or press Ctrl + Shift + Left Alt to stop it. The backend must stay running |
+| Set a reminder | "Remind me Friday at 3pm to call the bank", then "list my reminders" or "cancel the bank reminder". Sent to Discord through Hermes while JARVIS is running |
 | Add an app | Edit `config/apps.json` |
 | Stop a reply | In voice mode, just talk. Or click ■, press Esc, or send a new message |
 | Show or hide chat | Tab on the right edge, or Ctrl+K |
