@@ -248,6 +248,8 @@ FILE_TOOLS = {
                  {"key": "page down, page up, up, down, left, right, home, end, tab, escape, back, find or address bar"}, None),
     "remember": (memory.remember, "Save a short note about the user. Only when the user asks you to remember something.",
                  {"note": "The fact to save, as a short sentence"}, None),
+    "suggest_note": (memory.suggest_note, "Offer to save a lasting fact the user mentioned without asking you to remember it. The user decides.",
+                     {"note": "The fact, as a short sentence"}, None),
     "forget": (memory.forget, "Delete a saved note.", {"match": "Words from the note to delete"}, None),
     "list_memory": (memory.list_memory, "Show the saved notes. Use when asked what you remember.", {}, None),
     "search_chats": (memory.search_chats, "Search past chats for something the user said before.",
@@ -310,7 +312,7 @@ def run(name: str, arguments: str, after_search: bool, after_private: bool = Fal
     if after_private and name in NETWORK:
         return False, ("Blocked: web and app tools are off after reading files or running "
                        "commands in the same message. The user can ask again.")
-    if name in ("remember", "forget") and (after_search or after_private):
+    if name in ("remember", "suggest_note", "forget") and (after_search or after_private):
         return False, "Blocked: notes cannot change after reading web or file content in the same message."
     if name in ("mark_assignment", "test_reminder") and after_search:
         return False, "Blocked: assignments and reminders cannot change after reading web results."

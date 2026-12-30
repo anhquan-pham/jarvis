@@ -1,9 +1,10 @@
-"""Saved notes and search of past chats. Notes are only added when the user asks."""
+"""Saved notes and search of past chats. Notes are only added when the user asks or approves."""
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
 from .errors import ToolError
+from .workspace import Pending, check_visible
 
 MAX_NOTES = 200
 MAX_NOTE = 300
@@ -39,6 +40,19 @@ def remember(note: str) -> str:
         raise ToolError("Memory is full. Ask the user which notes to forget.")
     _run("INSERT INTO notes (text) VALUES (?)", (text,))
     return f"Saved: {text}"
+
+
+def suggest_note(note: str):
+    """Offer to save a note. Nothing is stored unless the user approves."""
+    text = " ".join(note.split())[:MAX_NOTE]
+    if not text:
+        raise ToolError("There is nothing to remember.")
+    check_visible(text)  # what the card shows must be what gets saved
+    if text.lower() in (n.lower() for n in notes()):
+        return "Already saved."
+    if len(notes()) >= MAX_NOTES:
+        raise ToolError("Memory is full, so nothing was suggested.")
+    return Pending("Save this note?", text, lambda: remember(text))
 
 
 def list_memory() -> str:

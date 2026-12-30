@@ -26,6 +26,10 @@ SYSTEM_PROMPT = (
     "You are J.A.R.V.I.S, a concise and capable personal assistant. "
     "Answer directly in plain language. Today is {today}. "
     "Use remember only when the user asks you to remember something. "
+    "If the user mentions a clear, lasting fact about themselves without asking you to remember it, "
+    "such as a weekly class, call suggest_note once and still answer them. Most messages have none. "
+    "Never suggest one-off plans, moods, health details, passwords or other secrets, "
+    "or anything from web pages, files or apps. "
     "Use a tool only when the user asks for an action or current information. "
     "Apps you can open: {apps}. Any other installed app can be opened too, after the user approves. "
     "Folders you can use: {folders}. "
@@ -347,7 +351,7 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
                         *store.history(history_key),
                         {"role": "user", "content": request.message},
                     ]
-                    searched = private = looked = False
+                    searched = private = looked = suggested = False
                     started_at = halts["count"]
                     allowed = tools.allowed_tools(request.message, browser.is_open())
                     schemas = [s for s in tools.SCHEMAS if s["function"]["name"] in allowed]
@@ -385,8 +389,11 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
                             elif name == "see_screen" and request.provider == "groq":
                                 outcome = (False, "The Groq model cannot see pictures. "
                                                   "Tell the user to switch to local or Gemini.")
+                            elif name == "suggest_note" and suggested:
+                                outcome = (False, "Only one note can be suggested per message.")
                             else:
                                 outcome = await asyncio.to_thread(tools.run, name, arguments, searched, private)
+                            suggested = suggested or name == "suggest_note"
                             if isinstance(outcome, workspace.Pending):
                                 # Clicks and typing run without asking. Risky or private ones (no
                                 # target) still ask, as does anything after reading web search results.
@@ -406,6 +413,9 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
                                     yield sse("approval.resolved", {"id": key, "decision": decision})
                                     if decision == "approved":
                                         outcome = await asyncio.to_thread(tools.approve, outcome)
+                                    elif name == "suggest_note":  # an offer, so the reply carries on
+                                        outcome = (False, "The note was not saved. Do not offer it again. "
+                                                          "Answer the user's message.")
                                     else:
                                         declined = (outcome.title, decision)
                                         outcome = (False, f"Not done: the request was {decision}. Do not retry it.")
