@@ -4,6 +4,7 @@ import re
 import shutil
 from concurrent.futures import ThreadPoolExecutor
 
+from . import elements as shared
 from . import trust
 from .errors import ToolError
 from .workspace import ROOT, Pending, check_visible
@@ -14,19 +15,30 @@ _thread = ThreadPoolExecutor(max_workers=1)
 _playwright = None
 _context = None
 
-SNAPSHOT = """() => {
+SNAPSHOT = """([words, limit]) => {
   document.querySelectorAll('[data-jarvis-ref]').forEach(e => e.removeAttribute('data-jarvis-ref'));
   const found = [];
   const query = 'a[href],button,input,textarea,select,[role=button],[role=link],[contenteditable=true]';
   for (const e of document.querySelectorAll(query)) {
     const box = e.getBoundingClientRect(), style = getComputedStyle(e);
     if (!box.width || !box.height || style.visibility === 'hidden' || e.type === 'hidden') continue;
+    if (words.length) {
+      const name = (e.tagName + ' ' + (e.type || '') + ' ' + (e.getAttribute('aria-label')
+        || (e.labels && e.labels[0] && e.labels[0].innerText) || e.innerText || e.placeholder
+        || e.name || e.title || (e.type === 'submit' ? e.value : '') || '')).replace(/\\s+/g, ' ').toLowerCase();
+      if (!words.every(word => name.includes(word))) continue;
+    }
     e.setAttribute('data-jarvis-ref', found.length + 1);
     found.push(1);
-    if (found.length >= 60) break;
+    if (found.length >= limit) break;
   }
   return document.body ? document.body.innerText.slice(0, 3000) : '';
 }"""
+# Everything a click could visibly change.
+STATE = """() => location.href + '\\n' + (document.body ? document.body.innerText : '') + '\\n'
+  + [...document.querySelectorAll('input,textarea,select,[aria-expanded],[aria-pressed],[aria-selected],[aria-checked],details')]
+    .map(e => [e.value, e.checked, e.open, e.getAttribute('aria-expanded'), e.getAttribute('aria-pressed'),
+               e.getAttribute('aria-selected'), e.getAttribute('aria-checked')].join()).join(';')"""
 DESCRIBE = """e => {
   const kind = e.tagName.toLowerCase() + (e.type ? ' ' + e.type : '');
   const label = e.getAttribute('aria-label') || (e.labels && e.labels[0] && e.labels[0].innerText)
@@ -90,14 +102,16 @@ def _on_thread(function, *args):
         raise ToolError("The browser action failed. Read the page again.") from None
 
 
-def _snapshot(page) -> str:
+def _snapshot(page, find: str = "") -> str:
     try:
         page.wait_for_load_state("domcontentloaded", timeout=10_000)
     except Exception:
         pass  # read whatever has loaded
-    text = page.evaluate(SNAPSHOT)
+    text = page.evaluate(SNAPSHOT, [shared.words(find), shared.FIND_LIMIT if find else 60])
     elements = [f"[{e.get_attribute('data-jarvis-ref')}] {e.evaluate(DESCRIBE)}"
                 for e in page.query_selector_all("[data-jarvis-ref]")]
+    if find:  # only the matching items, without the page text
+        text = "" if elements else f"Nothing named like '{find}' was found. Try other words, or read without find."
     return (f"Page: {page.title()[:150]}\nAddress: {page.url[:300]}\n\n{text}\n\n"
             "Elements (use the number to click or type):\n" + "\n".join(elements))
 
@@ -115,8 +129,15 @@ def browser_open(url: str) -> str:
     return _on_thread(go)
 
 
-def browser_read() -> str:
-    return _on_thread(lambda: _snapshot(_page()))
+def browser_read(find: str = "") -> str:
+    return _on_thread(lambda: _snapshot(_page(), find.strip()))
+
+
+def _state():
+    try:
+        return _page().evaluate(STATE)
+    except Exception:  # the page is loading
+        return None
 
 
 def _find(ref: str):
@@ -130,7 +151,7 @@ def _find(ref: str):
     return page, element, element.evaluate(DESCRIBE)
 
 
-def _prepare(ref: str, title: str, extra: str, act, risky: bool = False) -> Pending:
+def _prepare(ref: str, title: str, extra: str, act, risky: bool = False, check: bool = False) -> Pending:
     def look():
         page, _, description = _find(ref)
         return page.url, description
@@ -145,9 +166,16 @@ def _prepare(ref: str, title: str, extra: str, act, risky: bool = False) -> Pend
             # Do only what was shown on the approval card.
             if page.url != address or now != description:
                 raise ToolError("The page changed while waiting, so nothing was done.")
+            before = _state() if check else None
             act(element)
-            page.wait_for_timeout(1000)
-            return _snapshot(_page())
+            if before is None:
+                page.wait_for_timeout(1000)
+                return _snapshot(_page())
+            # wait_for_timeout, not sleep, so the browser keeps loading while we wait.
+            changed, _ = shared.wait_for_change(
+                _state, before, lambda seconds: _page().wait_for_timeout(seconds * 1000))
+            text = _snapshot(_page())
+            return f"{shared.NO_CHANGE}\n\n{text}" if changed is False else text
 
         return _on_thread(go)
 
@@ -156,7 +184,7 @@ def _prepare(ref: str, title: str, extra: str, act, risky: bool = False) -> Pend
 
 
 def browser_click(ref: str) -> Pending:
-    return _prepare(ref, "Click in the browser", "", lambda element: element.click(timeout=10_000))
+    return _prepare(ref, "Click in the browser", "", lambda element: element.click(timeout=10_000), check=True)
 
 
 def browser_type(ref: str, text: str, submit: str = "no") -> Pending:

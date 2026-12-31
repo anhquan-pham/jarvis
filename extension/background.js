@@ -11,6 +11,16 @@ function inPage(job) {
     const link = e.href ? ' -> ' + String(e.href).slice(0, 120) : '';
     return kind + ' "' + label.trim().replace(/\s+/g, ' ').slice(0, 80) + '"' + link;
   };
+  if (job.action === 'state') {
+    // Only a number leaves the page: enough to tell whether a click changed anything.
+    const controls = 'input,textarea,select,[aria-expanded],[aria-pressed],[aria-selected],[aria-checked],details';
+    const seen = location.href + (document.body?.innerText || '') + [...document.querySelectorAll(controls)]
+      .map(e => [e.value, e.checked, e.open, e.getAttribute('aria-expanded'), e.getAttribute('aria-pressed'),
+        e.getAttribute('aria-selected'), e.getAttribute('aria-checked')].join()).join(';');
+    let hash = 0;
+    for (let i = 0; i < seen.length; i++) hash = (hash * 31 + seen.charCodeAt(i)) | 0;
+    return `${seen.length}:${hash}`;
+  }
   if (job.url !== location.href) return null; // only the page the backend checked
 
   if (job.action === 'read') {
@@ -20,9 +30,13 @@ function inPage(job) {
     for (const e of document.querySelectorAll(query)) {
       const box = e.getBoundingClientRect();
       if (!box.width || !box.height || getComputedStyle(e).visibility === 'hidden') continue;
+      if (job.find) {
+        const name = describe(e).split(' -> ')[0].toLowerCase(); // the name, not the link address
+        if (!job.find.every(word => name.includes(word))) continue;
+      }
       e.setAttribute('data-jarvis-ref', elements.length + 1);
       elements.push(`[${elements.length + 1}] ${describe(e)}`);
-      if (elements.length >= 60) break;
+      if (elements.length >= (job.limit || 60)) break;
     }
     return { text: (document.body?.innerText || '').slice(0, 8000), elements };
   }
@@ -75,7 +89,7 @@ async function handle(command) {
     await chrome.windows.update(win.id, { focused: true });
     return true;
   }
-  if (['read', 'describe', 'click', 'type'].includes(command.action)) {
+  if (['read', 'describe', 'click', 'type', 'state'].includes(command.action)) {
     try {
       const [page] = await chrome.scripting.executeScript({
         target: { tabId: command.tab },

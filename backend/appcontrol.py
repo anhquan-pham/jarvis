@@ -7,6 +7,7 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from . import elements as shared
 from . import trust
 from .errors import ToolError
 from .workspace import Pending, check_visible
@@ -152,29 +153,92 @@ def _value(element) -> str:
     return ""
 
 
-def _snapshot(window, title: str, process: str) -> str:
-    global _current
-    elements, descriptions, lines, texts = {}, {}, [], []
+def _marked(element) -> str:
+    """Whether a box is ticked or an item selected, so a click that only does that is noticed."""
+    for read in ("get_toggle_state", "is_selected"):
+        try:
+            return str(getattr(element, read)())
+        except Exception:
+            continue
+    return ""
+
+
+def _collect(window, find: str = "") -> list[tuple]:
+    """The usable items as (element, description, text in it). With find, only matching ones."""
+    items = []
+    limit = shared.FIND_LIMIT if find else MAX_ELEMENTS
     for element in window.descendants():
         try:
-            if _kind(element) not in KINDS or not element.is_visible() or not element.is_enabled():
+            if _kind(element) not in KINDS:
                 continue
+            # The name is checked first, so a search reads little from the items it skips.
             description = _describe(element)
+            if find and not shared.matches(description, find):
+                continue
+            if not element.is_visible() or not element.is_enabled():
+                continue
         except Exception:  # an element vanished while reading
             continue
-        number = len(elements) + 1
+        value = ""
+        if not find and _kind(element) in TEXT_KINDS and not _is_password(element):
+            value = _value(element)
+        items.append((element, description, value))
+        if len(items) >= limit:
+            break
+    return items
+
+
+def _render(window, title: str, process: str, items: list[tuple], find: str = "") -> str:
+    global _current
+    elements, descriptions, lines, texts = {}, {}, [], []
+    for number, (element, description, value) in enumerate(items, 1):
         elements[number], descriptions[number] = element, description
         lines.append(f"[{number}] {description}")
-        if _kind(element) in TEXT_KINDS and not _is_password(element):
-            value = _value(element)
-            if value:
-                texts.append(f"[{number}] contains:\n{value}")
-        if len(elements) >= MAX_ELEMENTS:
-            break
+        if value:
+            texts.append(f"[{number}] contains:\n{value}")
     _current = {"window": window, "title": title, "process": process,
                 "elements": elements, "descriptions": descriptions}
-    return (f"Window: {title[:150]}\nApp: {stem(process)}\n\n" + "\n\n".join(texts)
+    head = f"Window: {title[:150]}\nApp: {stem(process)}\n\n"
+    if find and not items:
+        return head + f"Nothing named like '{find}' was found. Try other words, or read without find."
+    return (head + "\n\n".join(texts)
             + "\n\nElements (use the number to click or type):\n" + "\n".join(lines))
+
+
+def _snapshot(window, title: str, process: str, find: str = "") -> str:
+    return _render(window, title, process, _collect(window, find), find)
+
+
+def _state(window):
+    """What the window shows now, to tell whether a click changed it. None if it cannot be read."""
+    try:
+        items = _collect(window)
+        return (window.window_text(), [(d, v, _marked(e)) for e, d, v in items]), items
+    except Exception:
+        return None
+
+
+def _click_and_check(element, act) -> str:
+    window, process = _current["window"], _current["process"]
+    first = _state(window)
+    act(element)
+    if first is None:
+        time.sleep(0.7)
+        return _reread()
+    latest = {}
+
+    def read():
+        now = _state(window)
+        if now is None:
+            return None
+        latest["items"] = now[1]
+        return now[0]
+
+    changed, seen = shared.wait_for_change(read, first[0])
+    if changed is None:
+        return "Done. Read the app again to see the result."
+    text = _render(window, seen[0], process, latest["items"])
+    return text if changed else f"{shared.NO_CHANGE}\n\n{text}"
 
 
 def _reread() -> str:
@@ -185,14 +249,18 @@ def _reread() -> str:
         return "Done. Read the app again to see the result."
 
 
-def app_read(name: str = "") -> str:
+def app_read(name: str = "", find: str = "") -> str:
     """List the open windows, or read one app and number its buttons and fields."""
     _check_ready()
+    find = find.strip()
 
     def go():
         windows = [w for w in _windows() if not _is_self(w[1])]
         if not name.strip():
-            return "Open windows:\n" + "\n".join(f"- {t[:80]} ({stem(p)})" for _, t, p in windows[:40])
+            if not (find and _current):
+                return "Open windows:\n" + "\n".join(f"- {t[:80]} ({stem(p)})" for _, t, p in windows[:40])
+            window = _current["window"]  # search the app read last
+            return _snapshot(window, window.window_text(), _current["process"], find)
         # An app that was just opened needs a moment to show its window and buttons.
         deadline = time.monotonic() + OPEN_WAIT
         while True:
@@ -204,10 +272,11 @@ def app_read(name: str = "") -> str:
                     raise
             time.sleep(1)
             windows = [w for w in _windows() if not _is_self(w[1])]
-        text = _snapshot(window, title, process)
-        if len(_current["elements"]) < 5:  # apps like LM Studio build their list on the first read
+        text = _snapshot(window, title, process, find)
+        # Apps like LM Studio build their list on the first read.
+        if len(_current["elements"]) < (1 if find else 5):
             time.sleep(1.5)
-            text = _snapshot(window, title, process)
+            text = _snapshot(window, title, process, find)
         return text
 
     return _on_thread(go)
@@ -231,7 +300,7 @@ def _find(ref: str):
     return element, description
 
 
-def _prepare(ref: str, verb: str, extra: str, act, risky: bool = False) -> Pending:
+def _prepare(ref: str, verb: str, extra: str, act, risky: bool = False, check: bool = False) -> Pending:
     description = _on_thread(lambda: _find(ref)[1])
     process, title = _current["process"], _current["title"]
     risky = risky or trust.is_risky(description)
@@ -242,6 +311,8 @@ def _prepare(ref: str, verb: str, extra: str, act, risky: bool = False) -> Pendi
             # Do only what was shown on the approval card.
             if now != description or _current["process"] != process:
                 raise ToolError("The app changed while waiting, so nothing was done.")
+            if check:
+                return _click_and_check(element, act)
             act(element)
             time.sleep(0.7)
             return _reread()
@@ -273,7 +344,7 @@ def app_click(ref: str) -> Pending:
         else:
             _click(element)
 
-    return _prepare(ref, "Click", "", act)
+    return _prepare(ref, "Click", "", act, check=True)
 
 
 def app_keys(key: str) -> str:

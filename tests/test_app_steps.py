@@ -28,6 +28,6 @@ def test_explorer_items_open_with_a_double_click(monkeypatch, process, double):
                               click_input=lambda **kw: done.append(kw), invoke=lambda: done.append("invoke"))
     monkeypatch.setattr(appcontrol, "_check_ready", lambda: None)
     monkeypatch.setattr(appcontrol, "_current", {"process": process})
-    monkeypatch.setattr(appcontrol, "_prepare", lambda ref, verb, extra, act: act(element))
+    monkeypatch.setattr(appcontrol, "_prepare", lambda ref, verb, extra, act, **kw: act(element))
     appcontrol.app_click("1")
     assert done == ([{"double": True}] if double else ["invoke"])
