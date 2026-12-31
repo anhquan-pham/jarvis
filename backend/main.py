@@ -35,6 +35,8 @@ SYSTEM_PROMPT = (
     "Apps you can open: {apps}. Any other installed app can be opened too, after the user approves. "
     "Folders you can use: {folders}. "
     "To close a website or tab in the user's browser, use close_tab. "
+    "For questions about the user's courses, use search_courses, answer from what it returns "
+    "and name the file. "
     "When the gmail_ tools are offered, use them for the user's email, not the browser. "
     "To open your own web interface, web page or dashboard, call open_jarvis. "
     "Websites such as YouTube are not apps: open them with open_url. You may open any website. "

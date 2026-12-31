@@ -37,6 +37,9 @@ GROUPS = [(re.compile(rf"\b(?:{words})\b", re.I), names) for words, names in (
      ("forget", "list_memory", "search_chats")),
     (r"deadlines?|assignments?|labs?|quiz(?:zes)?|exams?|due|homework|course|school|d2l|class(?:es)?|"
      r"finished|submitted|handed in|test reminder", ("get_deadlines", "mark_assignment", "test_reminder")),
+    (r"courses?|class(?:es)?|lectures?|slides|notes?|chapters?|weeks?|modules?|units?|syllabus|outline|"
+     r"labs?|assignments?|rubric|exams?|quiz(?:zes)?|study|school|sait|[a-z]{4} ?\d{3}|pdf",
+     ("search_courses", "read_course_file")),
     (r"remind(?:ers?| me)?|alarm", ("add_reminder", "list_reminders", "cancel_reminder")),
     (r"web interface|dashboard|your (?:web|page)", ("open_jarvis",)),
     (r"e-?mails?|gmail|inbox|mails?", ()),  # the mail tools are gated, this only counts as a match

@@ -8,7 +8,7 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import appcontrol, assignments, browser, deadlines, files, gmail, memory, my_reminders, screen, tabs, trust, volume, workspace
+from . import appcontrol, assignments, browser, courses, deadlines, files, gmail, memory, my_reminders, screen, tabs, trust, volume, workspace
 from .config import load_settings
 from .errors import ToolError
 
@@ -258,6 +258,10 @@ FILE_TOOLS = {
     "list_memory": (memory.list_memory, "Show the saved notes. Use when asked what you remember.", {}, None),
     "search_chats": (memory.search_chats, "Search past chats for something the user said before.",
                      {"query": "Words to look for"}, None),
+    "search_courses": (courses.search_courses, "Search the text of the user's school course files (PDF and Word). Use for questions about their courses, lectures, labs or assignment instructions.",
+                       {"query": "A few words about the topic, with the course code or week if known"}, None),
+    "read_course_file": (courses.read_course_file, "Read one course file found by search_courses, a page at a time.",
+                         {"file": "File name as search_courses showed it", "page": "Page number, starting at 1"}, ["file"]),
     "get_deadlines": (deadlines.get_deadlines, "List upcoming school deadlines.",
                       {"days": "How many days ahead, for example 7"}, []),
     "mark_assignment": (assignments.mark_assignment, "Mark a school assignment as done when the user says they finished or submitted it, so it is no longer listed or reminded.",
@@ -288,6 +292,7 @@ SCHEMAS = [_schema(n, d, {a: h}) for n, (_, a, d, h) in TOOLS.items()]
 SCHEMAS += [_schema(n, d, f, r) for n, (_, d, f, r) in FILE_TOOLS.items()]
 NETWORK = ("open_url", "web_search", "open_app")
 PRIVATE = ("see_screen", "search_chats", "list_memory", "find_files", "list_tabs", "read_page", "list_files", "read_file", "run_command", "get_deadlines", "mark_assignment",
+           "search_courses", "read_course_file",
            "gmail_search", "gmail_read", "list_reminders", "cancel_reminder",
            "browser_open", "browser_read", "browser_click", "browser_type",
            "app_read", "app_click", "app_type", "app_keys")

@@ -44,6 +44,7 @@ Built with Python, FastAPI, SQLite and plain HTML, CSS and JavaScript.
 | Close a window (Alt + F4) | Camera on, clap your hands once |
 | Play or pause | Camera on, hold a thumbs up for about a second. Lower the hand before the next one |
 | Morning briefing | Say or type "good morning": deadlines and reminders for the next 7 days and your newest unread email |
+| Ask about your courses | "What does the CPRG305 outline say about late labs?" Searches the PDF, Word and text files in `D:/IT/SAIT` (or `COURSE_FOLDER`). Read-only. Scanned PDFs have no text to search. A cloud model asks before file text is sent |
 | Study mode | Say or type "study mode" to open D2L and VS Code. D2L's address comes from your calendar link, or set `D2L_URL` in `.env` |
 | Night routine | Say or type "good night". The PC turns off 2 minutes later. Say "cancel shutdown" or press Ctrl + Shift + Left Alt to stop it. The backend must stay running |
 | Set a reminder | "Remind me Friday at 3pm to call the bank", then "list my reminders" or "cancel the bank reminder". Sent to Discord through Hermes while JARVIS is running |
