@@ -15,7 +15,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, StrictBool
 
-from . import assignments, browser, gestures, hotkey, instructions, memory, my_reminders, routines, screen, tabs, telemetry, tools, trust, voice, wake, workspace
+from . import assignments, browser, gestures, hotkey, instructions, memory, my_reminders, picker, routines, screen, tabs, telemetry, tools, trust, voice, wake, workspace
 from .approvals import Approvals
 from .config import ROOT, Settings, load_settings
 from .llm import LLMError, LMStudio
@@ -382,7 +382,12 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
                     searched = private = looked = suggested = False
                     started_at = halts["count"]
                     allowed = tools.allowed_tools(request.message, browser.is_open())
-                    schemas = [s for s in tools.SCHEMAS if s["function"]["name"] in allowed]
+                    every = [s for s in tools.SCHEMAS if s["function"]["name"] in allowed]
+                    earlier = [m["content"] for m in history if m["role"] == "user"][-2:]
+                    shown = picker.pick(request.message, earlier, allowed)
+                    schemas = [s for s in every if s["function"]["name"] in shown]
+                    if len(schemas) < len(every):
+                        schemas.append(picker.MORE_SCHEMA)
                     for round_number in range(MAX_ROUNDS):
                         if halts["count"] != started_at:
                             raise LLMError("Stopped by the kill switch.")
@@ -411,7 +416,10 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
                                 raise LLMError("Stopped by the kill switch.")
                             name, arguments = call["function"]["name"], call["function"]["arguments"]
                             yield sse("tool.started", {"tool": name})
-                            if name not in allowed and (name in tools.TOOLS or name in tools.FILE_TOOLS):
+                            if name == picker.MORE:
+                                schemas = every
+                                outcome = (True, "All tools are available now. Call the one you need.")
+                            elif name not in allowed and (name in tools.TOOLS or name in tools.FILE_TOOLS):
                                 outcome = (False, "That tool is not available for this message. "
                                                   "Use another one.")
                             elif name == "see_screen" and request.provider == "groq":
