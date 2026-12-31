@@ -43,6 +43,7 @@ Built with Python, FastAPI, SQLite and plain HTML, CSS and JavaScript.
 | Switch window (Alt + Tab) | Hold up index and pinky (horns) for half a second. Move your hand left or right to choose, then make a fist or lower your hand |
 | Close a window (Alt + F4) | Camera on, clap your hands once |
 | Play or pause | Camera on, hold a thumbs up for about a second. Lower the hand before the next one |
+| Morning briefing | Say or type "good morning": deadlines and reminders for the next 7 days and your newest unread email |
 | Night routine | Say or type "good night". The PC turns off 2 minutes later. Say "cancel shutdown" or press Ctrl + Shift + Left Alt to stop it. The backend must stay running |
 | Set a reminder | "Remind me Friday at 3pm to call the bank", then "list my reminders" or "cancel the bank reminder". Sent to Discord through Hermes while JARVIS is running |
 | Change how JARVIS answers | Open the chat panel, click INSTRUCTIONS, type and save |

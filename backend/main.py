@@ -15,7 +15,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, StrictBool
 
-from . import assignments, browser, gestures, hotkey, instructions, memory, my_reminders, picker, routines, screen, tabs, telemetry, tools, trust, voice, wake, workspace
+from . import assignments, briefing, browser, gestures, hotkey, instructions, memory, my_reminders, picker, routines, screen, tabs, telemetry, tools, trust, voice, wake, workspace
 from .approvals import Approvals
 from .config import ROOT, Settings, load_settings
 from .llm import LLMError, LMStudio
@@ -353,6 +353,12 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
             if routine:
                 remember(routine)
                 yield sse("message.delta", {"text": routine})
+                yield sse("message.completed", {"model": None, "speed": None})
+                return
+            if briefing.wanted(request.message):
+                text = await asyncio.to_thread(briefing.build)
+                remember(briefing.NOTE)
+                yield sse("message.delta", {"text": text})
                 yield sse("message.completed", {"model": None, "speed": None})
                 return
             try:
