@@ -48,6 +48,7 @@ Built with Python, FastAPI, SQLite and plain HTML, CSS and JavaScript.
 | Study mode | Say or type "study mode" to open D2L and VS Code. D2L's address comes from your calendar link, or set `D2L_URL` in `.env` |
 | Night routine | Say or type "good night". The PC turns off 2 minutes later. Say "cancel shutdown" or press Ctrl + Shift + Left Alt to stop it. The backend must stay running |
 | Set a reminder | "Remind me Friday at 3pm to call the bank", then "list my reminders" or "cancel the bank reminder". Sent to Discord through Hermes while JARVIS is running |
+| See what JARVIS did | Click **HISTORY** next to the activity stream: the last 100 actions with time and result |
 | Change how JARVIS answers | Open the chat panel, click INSTRUCTIONS, type and save |
 | Add an app | Edit `config/apps.json` |
 | Stop a reply | In voice mode, just talk. Or click ■, press Esc, or send a new message |

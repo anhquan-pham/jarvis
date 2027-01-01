@@ -60,7 +60,7 @@
       <div class="data-row"><span>LLM ENDPOINT</span><b id="endpoint">127.0.0.1:1234</b></div>
       <div class="data-row"><span>SECURITY</span><b class="good" id="security">LOCAL</b></div>
       <div class="hairline"></div>
-      <div class="eyebrow">ACTIVITY STREAM</div>
+      <div class="eyebrow">ACTIVITY STREAM <button type="button" class="history-btn" id="history-btn">HISTORY</button></div>
       <div class="activity-list" id="activity">
         <div class="activity-item"><time>00:00:01</time><span>Interface initialized</span></div>
         <div class="activity-item"><time>00:00:02</time><span>HUD systems online</span></div>
@@ -113,6 +113,12 @@
       <label><input type="checkbox" id="instructions-cloud"> Also send to cloud models (Groq, Gemini)</label>
       <div class="instructions-foot"><span id="instructions-note" role="status"></span><button type="button" id="instructions-close">CLOSE</button><button id="instructions-save">SAVE</button></div>
     </form>
+  </dialog>
+  <dialog class="instructions history" id="history" aria-labelledby="history-title">
+    <h2 id="history-title">Activity history</h2>
+    <p>The last 100 actions JARVIS ran from chat and voice, newest first.</p>
+    <div class="history-list" id="history-list"></div>
+    <div class="instructions-foot"><span id="history-note" role="status"></span><button type="button" id="history-close">CLOSE</button></div>
   </dialog>
   <script src="app.js"></script>
 </body>

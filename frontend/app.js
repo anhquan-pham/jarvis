@@ -568,6 +568,23 @@ $('instructions-form').addEventListener('submit',async e=>{
     if(!r.ok)throw new Error();$('instructions-note').textContent='Saved'}
   catch{$('instructions-note').textContent='Could not save.'}
 });
+// Saved actions, newest first.
+const historyBox=$('history');
+async function openHistory(){
+  const list=$('history-list');list.replaceChildren();$('history-note').textContent='Loading';historyBox.showModal();
+  try{const r=await api('/activity');if(!r.ok)throw new Error();const {items}=await r.json();
+    for(const item of items){const row=document.createElement('div');row.className='history-item';
+      const cell=(tag,text,name)=>{const el=document.createElement(tag);el.textContent=text;if(name)el.className=name;row.append(el)};
+      // Saved times are UTC.
+      cell('time',new Date(item.time.replace(' ','T')+'Z').toLocaleString('en-CA',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}));
+      cell('span',item.target?item.action+': '+item.target:item.action);
+      cell('b',item.status.toUpperCase(),item.status==='done'?'good':'bad');list.append(row)}
+    $('history-note').textContent=items.length?'':'Nothing yet.'}
+  catch{$('history-note').textContent='Could not load. Is JARVIS running?'}
+}
+$('history-btn').addEventListener('click',openHistory);
+$('history-close').addEventListener('click',()=>historyBox.close());
+historyBox.addEventListener('keydown',e=>e.stopPropagation());
 function tick(){$('clock').textContent=stamp()}tick();setInterval(tick,1000);
 checkHealth();setInterval(()=>{if(!busy)checkHealth()},15000);
 window.addEventListener('hashchange',()=>{if(location.hash.includes('token='))location.reload()});

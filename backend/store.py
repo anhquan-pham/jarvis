@@ -37,6 +37,12 @@ class Store:
             (conversation_id, tool, arguments[:1000], int(ok), result[:1000]),
         )
 
+    def recent_tools(self, limit: int = 100) -> list:
+        return self._run(
+            "SELECT tool, arguments, ok, result, created_at FROM tool_log ORDER BY id DESC LIMIT ?",
+            (limit,),
+        )
+
     def history(self, conversation_id: str, limit: int = 20) -> list[dict]:
         rows = self._run(
             "SELECT role, content FROM messages WHERE conversation_id = ? "

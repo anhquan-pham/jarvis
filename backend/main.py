@@ -15,7 +15,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, StrictBool
 
-from . import assignments, briefing, browser, gestures, hotkey, instructions, memory, my_reminders, picker, routines, screen, tabs, telemetry, tools, trust, voice, wake, workspace
+from . import assignments, briefing, browser, gestures, history, hotkey, instructions, memory, my_reminders, picker, routines, screen, tabs, telemetry, tools, trust, voice, wake, workspace
 from .approvals import Approvals
 from .config import ROOT, Settings, load_settings
 from .llm import LLMError, LMStudio
@@ -189,6 +189,10 @@ def create_app(settings: Settings | None = None, llm: LMStudio | None = None,
             return {"llm": True, "model": await pick_model(provider, model), "error": None}
         except LLMError as error:
             return {"llm": False, "model": None, "error": str(error)}
+
+    @app.get("/api/v1/activity")
+    async def activity_history():
+        return {"items": history.describe(store.recent_tools())}
 
     @app.get("/api/v1/instructions")
     async def read_instructions():
