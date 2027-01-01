@@ -99,6 +99,16 @@ Then say "check my email". Sending and trashing ask first. While the app is in *
 4. Turn on voice and ask a question.
 5. "Use your browser to search Wikipedia for Calgary."
 
+## Model accuracy
+Checks that a model picks the right tool for 32 sample requests. No tool is run.
+
+```powershell
+.venv\Scripts\python accuracy.py          # local model, with LM Studio running
+.venv\Scripts\python accuracy.py all      # local, Groq and Gemini
+```
+
+Use `groq` or `gemini` for one cloud model. Cloud runs send the sample requests and JARVIS's standard prompt, and use your free allowance. Each run is saved in `data/accuracy/` and compared with the last run of the same model.
+
 ## Tests
 
     .\.venv\Scripts\python -m pytest
