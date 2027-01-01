@@ -76,10 +76,14 @@ def list_tabs() -> str:
 
 
 def open_tab(url: str) -> bool:
-    """Open a new tab in the user's Chrome. False if the extension is not connected."""
+    """Open a new tab in the user's Chrome. False if the extension is not connected or does not answer."""
     if not bridge.connected():
         return False
-    if bridge.call({"action": "open", "url": url}) is not True:
+    try:
+        opened = bridge.call({"action": "open", "url": url})
+    except ToolError:  # it polled lately but is gone now, for example Chrome was just closed
+        return False
+    if opened is not True:
         raise ToolError("Chrome did not open the tab. Reload the extension in chrome://extensions.")
     return True
 
