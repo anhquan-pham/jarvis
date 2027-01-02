@@ -83,6 +83,9 @@ Then say "close YouTube" and approve. The extension can see your tab titles and 
 
 Then say "check my email". Sending and trashing ask first. While the app is in **Testing**, Google ends the sign-in after 7 days; run `setup_gmail.py` again.
 
+## Repeated requests
+JARVIS keeps which actions it ran with each reply (name, arguments, success, not the output), so asking twice runs the action twice. The HISTORY button shows what really ran.
+
 ## Safety and privacy
 - Only this PC can reach the backend, and requests need a secret token.
 - File changes, commands and browser clicks need your approval. No answer within 2 minutes means no.
