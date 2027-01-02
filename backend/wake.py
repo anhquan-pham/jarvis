@@ -8,7 +8,7 @@ from pathlib import Path
 from .tools import ToolError
 
 RATE, BLOCK = 16000, 1280  # 80 ms of sound, the size the model expects
-THRESHOLD = 0.5
+THRESHOLD = 0.7  # raise it if JARVIS wakes by itself, lower it if it misses you
 COOLDOWN = 3.0  # one "Hey Jarvis" wakes it once
 PAGE_GRACE = 2.0  # how long an open page has to answer before a new one is opened
 EXPIRES = 30.0  # an old wake up is ignored

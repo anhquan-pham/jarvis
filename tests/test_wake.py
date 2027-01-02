@@ -42,7 +42,7 @@ def test_hearing_the_words_wakes_one_page_once(tmp_path):
 
 
 def test_quiet_sound_does_not_wake(tmp_path):
-    mic = listener(tmp_path, [0.2, 0.49])
+    mic = listener(tmp_path, [0.2, 0.69])
     mic.start()
     try:
         assert not mic.wait(0.2)
